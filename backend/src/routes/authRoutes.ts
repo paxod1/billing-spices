@@ -1,0 +1,112 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { prisma } from '../lib/prisma';
+import {
+  hashPassword,
+  SESSION_COOKIE_NAME,
+  signToken,
+  verifyPassword,
+} from '../utils/auth';
+import { ensureUserWorkspace } from '../utils/workspace';
+import { AuthenticatedRequest, requireAuth } from '../middleware/authMiddleware';
+
+const router = Router();
+
+router.post('/auth/login', async (req, res, next) => {
+  try {
+    const schema = z.object({
+      username: z.string().min(1, 'Username is required'),
+      password: z.string().min(1, 'Password is required'),
+    });
+    const { username, password } = schema.parse(req.body);
+
+    const user = await prisma.user.findUnique({
+      where: { username: username.trim().toLowerCase() },
+    });
+
+    if (!user || !verifyPassword(password, user.passwordHash)) {
+      res.status(401).json({ error: 'Invalid username or password.' });
+      return;
+    }
+
+    await ensureUserWorkspace(user.id);
+
+    const token = signToken({
+      userId: user.id,
+      username: user.username,
+      name: user.name,
+      role: user.role,
+    });
+
+    res.cookie(SESSION_COOKIE_NAME, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+
+    res.json({
+      user: {
+        id: user.id,
+        username: user.username,
+        name: user.name,
+        role: user.role,
+      },
+      token,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/auth/logout', (_req, res) => {
+  res.clearCookie(SESSION_COOKIE_NAME, {
+    httpOnly: true,
+    sameSite: 'lax',
+    path: '/',
+  });
+  res.json({ ok: true });
+});
+
+router.get('/auth/me', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.userId },
+      select: { id: true, username: true, name: true, role: true },
+    });
+    if (!user) {
+      res.status(401).json({ error: 'Session user no longer exists.' });
+      return;
+    }
+    res.json({ user });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/auth/change-password', requireAuth, async (req: AuthenticatedRequest, res, next) => {
+  try {
+    const schema = z.object({
+      currentPassword: z.string().min(1),
+      newPassword: z.string().min(4, 'New password must be at least 4 characters'),
+    });
+    const { currentPassword, newPassword } = schema.parse(req.body);
+
+    const user = await prisma.user.findUnique({ where: { id: req.user!.userId } });
+    if (!user || !verifyPassword(currentPassword, user.passwordHash)) {
+      res.status(400).json({ error: 'Current password is incorrect.' });
+      return;
+    }
+
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { passwordHash: hashPassword(newPassword) },
+    });
+
+    res.json({ ok: true, message: 'Admin password updated successfully.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+export default router;

@@ -1,0 +1,345 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id               Int               @id @default(autoincrement())
+  username         String            @unique
+  name             String
+  role             String            @default("ADMIN") // ADMIN | SUPER_ADMIN
+  passwordHash     String
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  companySetting   CompanySetting?
+  accounts         Account[]
+  products         Product[]
+  suppliers        Supplier[]
+  customers        Customer[]
+  partners         Partner[]
+  purchaseInvoices PurchaseInvoice[]
+  purchasePayments PurchasePayment[]
+  salesInvoices    SalesInvoice[]
+  salesPayments    SalesPayment[]
+  expenses         Expense[]
+  ownerDrawings    OwnerDrawing[]
+  journalEntries   JournalEntry[]
+}
+
+model CompanySetting {
+  id          Int      @id @default(autoincrement())
+  userId      Int      @unique @default(1)
+  user        User     @relation(fields: [userId], references: [id])
+  companyName String   @default("Isra Spices")
+  tagline     String   @default("Wholesale & Retail Spice Merchants")
+  address     String   @default("Main Bazaar Road, Kumily, Idukki, Kerala - 685509")
+  phone       String   @default("+91 94470 00000")
+  email       String   @default("accounts@israspices.in")
+  gstin       String   @default("32AAACI1234F1Z5")
+  defaultUnit String   @default("KG")
+  updatedAt   DateTime @updatedAt
+}
+
+model Account {
+  id            Int               @id @default(autoincrement())
+  userId        Int               @default(1)
+  user          User              @relation(fields: [userId], references: [id])
+  code          String
+  name          String
+  type          String            // ASSET | LIABILITY | EQUITY | REVENUE | EXPENSE
+  normalBalance String            // DEBIT | CREDIT
+  isSystem      Boolean           @default(true)
+  balance       Float             @default(0)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  journalLines  JournalLine[]
+  purchasePays  PurchasePayment[]
+  salesPays     SalesPayment[]
+  expenses      Expense[]
+  ownerDrawings OwnerDrawing[]
+
+  @@unique([userId, code])
+  @@unique([userId, name])
+}
+
+model Product {
+  id             Int            @id @default(autoincrement())
+  userId         Int            @default(1)
+  user           User           @relation(fields: [userId], references: [id])
+  name           String
+  sku            String?
+  category       String         @default("Whole Spices")
+  unit           String         @default("KG") // Default base inventory unit: KG
+  bagWeightKg    Float          @default(50)
+  stockQty       Float          @default(0) // Always tracked in base unit (KG)
+  avgCost        Float          @default(0) // Weighted average cost per KG
+  defaultTaxRate Float          @default(5)
+  minStockAlert  Float          @default(25)
+  isActive       Boolean        @default(true)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  purchaseItems  PurchaseItem[]
+  salesItems     SalesItem[]
+
+  @@unique([userId, name])
+  @@unique([userId, sku])
+}
+
+model Supplier {
+  id               Int               @id @default(autoincrement())
+  userId           Int               @default(1)
+  user             User              @relation(fields: [userId], references: [id])
+  name             String
+  phone            String?
+  gstin            String?
+  address          String?
+  openingBalance   Float             @default(0)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  purchaseInvoices PurchaseInvoice[]
+  purchasePayments PurchasePayment[]
+}
+
+model Customer {
+  id              Int            @id @default(autoincrement())
+  userId          Int            @default(1)
+  user            User           @relation(fields: [userId], references: [id])
+  name            String
+  phone           String?
+  billingAddress  String?
+  shippingAddress String?
+  gstin           String?
+  openingBalance  Float          @default(0)
+  advanceBalance  Float          @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  salesInvoices   SalesInvoice[]
+  salesPayments   SalesPayment[]
+}
+
+model PurchaseInvoice {
+  id              Int               @id @default(autoincrement())
+  userId          Int               @default(1)
+  user            User              @relation(fields: [userId], references: [id])
+  invoiceNumber   String
+  supplierBillNo  String?
+  supplierId      Int
+  supplier        Supplier          @relation(fields: [supplierId], references: [id])
+  companyAddress  String
+  supplierAddress String?
+  invoiceDate     DateTime
+  withTax         Boolean           @default(false)
+  taxType         String            @default("CGST_SGST") // CGST_SGST | IGST
+  subtotal        Float
+  taxAmount       Float             @default(0)
+  totalAmount     Float
+  paidAmount      Float             @default(0)
+  balanceDue      Float
+  status          String            @default("UNPAID") // UNPAID | PARTIAL | PAID
+  notes           String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  items           PurchaseItem[]
+  payments        PurchasePayment[]
+
+  @@unique([userId, invoiceNumber])
+}
+
+model PurchaseItem {
+  id                Int             @id @default(autoincrement())
+  purchaseInvoiceId Int
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  productId         Int
+  product           Product         @relation(fields: [productId], references: [id])
+  unit              String          @default("KG")
+  enteredQty        Float
+  qtyKg             Float
+  remainingQtyKg    Float           @default(0)
+  ratePerKg         Float
+  taxPercent        Float           @default(0)
+  taxAmount         Float           @default(0)
+  lineTotal         Float
+  salesLots         SalesItemLot[]
+}
+
+model PurchasePayment {
+  id                Int             @id @default(autoincrement())
+  userId            Int             @default(1)
+  user              User            @relation(fields: [userId], references: [id])
+  paymentNumber     String
+  supplierId        Int
+  supplier          Supplier        @relation(fields: [supplierId], references: [id])
+  purchaseInvoiceId Int
+  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+  accountId         Int
+  account           Account         @relation(fields: [accountId], references: [id])
+  paymentDate       DateTime
+  amount            Float
+  paymentMode       String          @default("CASH") // CASH | BANK_UPI
+  notes             String?
+  createdAt         DateTime        @default(now())
+
+  @@unique([userId, paymentNumber])
+}
+
+model SalesInvoice {
+  id              Int            @id @default(autoincrement())
+  userId          Int            @default(1)
+  user            User           @relation(fields: [userId], references: [id])
+  invoiceNumber   String
+  customerId      Int
+  customer        Customer       @relation(fields: [customerId], references: [id])
+  customerAddress String?
+  invoiceDate     DateTime
+  withTax         Boolean        @default(false)
+  taxType         String         @default("CGST_SGST") // CGST_SGST | IGST
+  subtotal        Float
+  taxAmount       Float          @default(0)
+  totalAmount     Float
+  totalCogs       Float          @default(0)
+  advanceApplied  Float          @default(0)
+  paidAmount      Float          @default(0)
+  balanceDue      Float
+  status          String         @default("UNPAID") // UNPAID | PARTIAL | PAID
+  notes           String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  items           SalesItem[]
+  payments        SalesPayment[]
+
+  @@unique([userId, invoiceNumber])
+}
+
+model SalesItem {
+  id             Int            @id @default(autoincrement())
+  salesInvoiceId Int
+  salesInvoice   SalesInvoice   @relation(fields: [salesInvoiceId], references: [id], onDelete: Cascade)
+  productId      Int
+  product        Product        @relation(fields: [productId], references: [id])
+  unit           String         @default("KG")
+  enteredQty     Float
+  qtyKg          Float
+  ratePerKg      Float
+  costPerKg      Float
+  cogsAmount     Float
+  taxPercent     Float          @default(0)
+  taxAmount      Float          @default(0)
+  lineTotal      Float
+  lotAllocations SalesItemLot[]
+}
+
+model SalesItemLot {
+  id             Int          @id @default(autoincrement())
+  salesItemId    Int
+  salesItem      SalesItem    @relation(fields: [salesItemId], references: [id], onDelete: Cascade)
+  purchaseItemId Int
+  purchaseItem   PurchaseItem @relation(fields: [purchaseItemId], references: [id])
+  qtyKg          Float
+  ratePerKg      Float
+  costAmount     Float
+}
+
+model SalesPayment {
+  id             Int           @id @default(autoincrement())
+  userId         Int           @default(1)
+  user           User          @relation(fields: [userId], references: [id])
+  receiptNumber  String
+  customerId     Int
+  customer       Customer      @relation(fields: [customerId], references: [id])
+  salesInvoiceId Int?
+  salesInvoice   SalesInvoice? @relation(fields: [salesInvoiceId], references: [id])
+  accountId      Int
+  account        Account       @relation(fields: [accountId], references: [id])
+  paymentDate    DateTime
+  amount         Float
+  isAdvance      Boolean       @default(false)
+  paymentMode    String        @default("CASH") // CASH | BANK_UPI
+  notes          String?
+  createdAt      DateTime      @default(now())
+
+  @@unique([userId, receiptNumber])
+}
+
+model Expense {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @default(1)
+  user          User     @relation(fields: [userId], references: [id])
+  expenseNumber String
+  date          DateTime
+  category      String
+  amount        Float
+  accountId     Int
+  account       Account  @relation(fields: [accountId], references: [id])
+  paymentMode   String   @default("CASH")
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, expenseNumber])
+}
+
+model Partner {
+  id        Int            @id @default(autoincrement())
+  userId    Int            @default(1)
+  user      User           @relation(fields: [userId], references: [id])
+  name      String
+  role      String         @default("Partner")
+  phone     String?
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  drawings  OwnerDrawing[]
+
+  @@unique([userId, name])
+}
+
+model OwnerDrawing {
+  id            Int      @id @default(autoincrement())
+  userId        Int      @default(1)
+  user          User     @relation(fields: [userId], references: [id])
+  drawingNumber String
+  date          DateTime
+  amount        Float
+  reason        String
+  partnerId     Int?
+  partner       Partner? @relation(fields: [partnerId], references: [id])
+  takenFor      String?  // Partner / Person Name snapshot
+  accountId     Int
+  account       Account  @relation(fields: [accountId], references: [id])
+  paymentMode   String   @default("CASH")
+  notes         String?
+  createdAt     DateTime @default(now())
+
+  @@unique([userId, drawingNumber])
+}
+
+model JournalEntry {
+  id            Int           @id @default(autoincrement())
+  userId        Int           @default(1)
+  user          User          @relation(fields: [userId], references: [id])
+  voucherNumber String
+  date          DateTime
+  referenceType String        // OPENING_CASH | CASH_ADJUSTMENT | PURCHASE | PURCHASE_PAYMENT | SALE | SALES_PAYMENT | EXPENSE | OWNER_DRAWING | OPENING_PARTY | STOCK_LOSS | STOCK_GAIN | MANUAL
+  referenceId   String?
+  description   String
+  totalDebit    Float
+  totalCredit   Float
+  createdAt     DateTime      @default(now())
+  lines         JournalLine[]
+
+  @@unique([userId, voucherNumber])
+}
+
+model JournalLine {
+  id             Int          @id @default(autoincrement())
+  journalEntryId Int
+  journalEntry   JournalEntry @relation(fields: [journalEntryId], references: [id], onDelete: Cascade)
+  accountId      Int
+  account        Account      @relation(fields: [accountId], references: [id])
+  debit          Float        @default(0)
+  credit         Float        @default(0)
+  narration      String?
+}

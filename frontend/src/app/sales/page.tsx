@@ -1,0 +1,409 @@
+'use client';
+
+import React, { useEffect, useMemo, useState } from 'react';
+import { Plus, Search, Printer, ArrowDownLeft, Eye } from 'lucide-react';
+import { apiGet } from '@/lib/api';
+import { formatDate, formatINR } from '@/lib/format';
+import { useApp } from '@/context/AppContext';
+import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
+import { ModalShell } from '@/components/ui/ModalShell';
+import { InvoicePrintModal, PrintableInvoice } from '@/components/modals/InvoicePrintModal';
+
+interface SalesInvoice {
+  id: number;
+  invoiceNumber: string;
+  invoiceDate: string;
+  customerId: number;
+  customerAddress?: string | null;
+  withTax: boolean;
+  taxType: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  totalCogs: number;
+  paidAmount: number;
+  balanceDue: number;
+  status: string;
+  notes?: string | null;
+  customer: {
+    id: number;
+    name: string;
+    phone?: string | null;
+    gstin?: string | null;
+    billingAddress?: string | null;
+  };
+  items: Array<{
+    id: number;
+    unit: string;
+    enteredQty: number;
+    qtyKg: number;
+    ratePerKg: number;
+    taxPercent: number;
+    taxAmount: number;
+    lineTotal: number;
+    product: { id: number; name: string };
+  }>;
+  payments: Array<{
+    id: number;
+    receiptNumber: string;
+    paymentDate: string;
+    amount: number;
+    account: { name: string };
+  }>;
+}
+
+export default function SalesPage() {
+  const { refreshTick, openModal } = useApp();
+  const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState<SalesInvoice | null>(null);
+  const [printInvoice, setPrintInvoice] = useState<PrintableInvoice | null>(null);
+
+  useEffect(() => {
+    apiGet<SalesInvoice[]>('/api/sales')
+      .then(setInvoices)
+      .catch(() => {})
+      .finally(() => setLoading(false));
+  }, [refreshTick]);
+
+  const filtered = useMemo(() => {
+    return invoices.filter((inv) => {
+      if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+      if (search.trim()) {
+        const s = search.toLowerCase();
+        return (
+          inv.invoiceNumber.toLowerCase().includes(s) ||
+          inv.customer.name.toLowerCase().includes(s)
+        );
+      }
+      return true;
+    });
+  }, [invoices, statusFilter, search]);
+
+  const kpis = useMemo(() => {
+    const totalSales = invoices.reduce((s, i) => s + i.totalAmount, 0);
+    const totalCollected = invoices.reduce((s, i) => s + i.paidAmount, 0);
+    const totalDue = invoices.reduce((s, i) => s + i.balanceDue, 0);
+    return { totalSales, totalCollected, totalDue, count: invoices.length };
+  }, [invoices]);
+
+  const toPrintable = (inv: SalesInvoice): PrintableInvoice => ({
+    kind: 'SALE',
+    invoiceNumber: inv.invoiceNumber,
+    invoiceDate: inv.invoiceDate,
+    partyName: inv.customer.name,
+    partyPhone: inv.customer.phone,
+    partyGstin: inv.customer.gstin,
+    partyAddress: inv.customerAddress || inv.customer.billingAddress,
+    withTax: inv.withTax,
+    taxType: inv.taxType,
+    subtotal: inv.subtotal,
+    taxAmount: inv.taxAmount,
+    totalAmount: inv.totalAmount,
+    paidAmount: inv.paidAmount,
+    balanceDue: inv.balanceDue,
+    status: inv.status,
+    notes: inv.notes,
+    items: inv.items.map((it) => ({
+      id: it.id,
+      productName: it.product.name,
+      unit: it.unit,
+      enteredQty: it.enteredQty,
+      qtyKg: it.qtyKg,
+      ratePerKg: it.ratePerKg,
+      taxPercent: it.taxPercent,
+      taxAmount: it.taxAmount,
+      lineTotal: it.lineTotal,
+    })),
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">Sales & Customer Billing</h1>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Dynamic daily spice pricing, live stock checks, COGS tracking & GST / Non-GST billing
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openModal('SALES_PAYMENT')}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-white border border-slate-300 hover:border-[#689D4B] rounded-lg text-slate-700"
+          >
+            <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600" />
+            Receive Payment
+          </button>
+          <button
+            type="button"
+            onClick={() => openModal('NEW_SALE')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#689D4B] hover:bg-[#55843B] text-white rounded-lg"
+          >
+            <Plus className="w-3.5 h-3.5" /> New Sales Invoice
+          </button>
+        </div>
+      </div>
+
+      {/* KPI Summary Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <KpiCard label="Total Billed Sales" value={formatINR(kpis.totalSales)} tone="brand" />
+        <KpiCard label="Collected Amount" value={formatINR(kpis.totalCollected)} />
+        <KpiCard label="Receivable Balance Due" value={formatINR(kpis.totalDue)} tone="amber" />
+        <KpiCard label="Total Invoices" value={String(kpis.count)} subtext="Tax & non-tax bills" />
+      </div>
+
+      {/* Search & Filter Bar */}
+      <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[220px] max-w-md">
+          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            placeholder="Search invoice # or customer name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#689D4B]"
+          />
+        </div>
+        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+          {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
+                statusFilter === st
+                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  : 'text-slate-600'
+              }`}
+            >
+              {st}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Data Table */}
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+              <tr>
+                <th className="text-left px-4 py-2.5 font-semibold">Invoice #</th>
+                <th className="text-left px-3 py-2.5 font-semibold">Date</th>
+                <th className="text-left px-3 py-2.5 font-semibold">Customer</th>
+                <th className="text-left px-3 py-2.5 font-semibold">Tax</th>
+                <th className="text-left px-3 py-2.5 font-semibold">Status</th>
+                <th className="text-right px-3 py-2.5 font-semibold">Total Amount</th>
+                <th className="text-right px-3 py-2.5 font-semibold">Paid</th>
+                <th className="text-right px-3 py-2.5 font-semibold">Balance Due</th>
+                <th className="text-right px-4 py-2.5 font-semibold">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-slate-400">
+                    Loading sales invoices...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="p-8 text-center text-slate-400">
+                    No matching sales invoices found.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((inv) => (
+                  <tr
+                    key={inv.id}
+                    onClick={() => setSelected(inv)}
+                    className="hover:bg-slate-50/80 cursor-pointer"
+                  >
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{inv.invoiceNumber}</td>
+                    <td className="px-3 py-2.5 text-slate-600">{formatDate(inv.invoiceDate)}</td>
+                    <td className="px-3 py-2.5 font-medium text-slate-800">{inv.customer.name}</td>
+                    <td className="px-3 py-2.5 text-slate-500">
+                      {inv.withTax ? `GST (${formatINR(inv.taxAmount)})` : 'No Tax'}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <StatusBadge status={inv.status} />
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900">
+                      {formatINR(inv.totalAmount)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
+                      {formatINR(inv.paidAmount)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-rose-700">
+                      {formatINR(inv.balanceDue)}
+                    </td>
+                    <td
+                      className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {inv.balanceDue > 0.005 && (
+                        <button
+                          type="button"
+                          onClick={() => openModal('SALES_PAYMENT', { salesInvoiceId: inv.id })}
+                          className="px-2 py-1 text-[11px] font-semibold bg-[#F4F9F1] text-[#43682F] border border-[#C9E2BA] rounded hover:bg-[#E5F1DE]"
+                        >
+                          Receive
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPrintInvoice(toPrintable(inv))}
+                        className="p-1 text-slate-500 hover:text-slate-900 inline-flex items-center"
+                        title="Print A4 / Thermal"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(inv)}
+                        className="p-1 text-slate-500 hover:text-slate-900 inline-flex items-center"
+                        title="View Details"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Slide-over Detail Drawer */}
+      <ModalShell
+        open={Boolean(selected)}
+        onClose={() => setSelected(null)}
+        title={selected ? `Sales Invoice ${selected.invoiceNumber}` : ''}
+        subtitle={
+          selected ? `${selected.customer.name} • ${formatDate(selected.invoiceDate)}` : undefined
+        }
+        variant="modal"
+        size="xl"
+        hideFooter
+      >
+        {selected && (
+          <div className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200">
+              <div className="flex items-center gap-2.5">
+                <StatusBadge status={selected.status} />
+                <span className="text-xs text-slate-600">
+                  Total: <strong className="text-slate-900">{formatINR(selected.totalAmount)}</strong> •
+                  Due: <strong className="text-rose-700">{formatINR(selected.balanceDue)}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {selected.balanceDue > 0.005 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = selected.id;
+                      setSelected(null);
+                      openModal('SALES_PAYMENT', { salesInvoiceId: id });
+                    }}
+                    className="px-3 py-1.5 text-xs font-semibold bg-[#689D4B] text-white rounded-lg hover:bg-[#55843B]"
+                  >
+                    + Receive Payment
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setPrintInvoice(toPrintable(selected))}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Print Invoice
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wide mb-2">
+                Sold Spice Items
+              </h3>
+              <div className="border border-slate-200 rounded-lg overflow-hidden">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="text-left px-3 py-2">Spice</th>
+                      <th className="text-right px-3 py-2">Qty</th>
+                      <th className="text-right px-3 py-2">Weight (KG)</th>
+                      <th className="text-right px-3 py-2">Rate/KG</th>
+                      <th className="text-right px-3 py-2">Tax</th>
+                      <th className="text-right px-3 py-2">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {selected.items.map((it) => (
+                      <tr key={it.id}>
+                        <td className="px-3 py-2 font-medium text-slate-900">{it.product.name}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {it.enteredQty} {it.unit}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{it.qtyKg.toFixed(2)} KG</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{formatINR(it.ratePerKg)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">
+                          {selected.withTax ? `${it.taxPercent}%` : '—'}
+                        </td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                          {formatINR(it.lineTotal)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-3.5 rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                <div className="font-semibold text-slate-800">Profitability Summary (Internal)</div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Net Revenue (Excl. Tax):</span>
+                  <span className="tabular-nums font-medium">{formatINR(selected.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Cost of Goods Sold (COGS):</span>
+                  <span className="tabular-nums font-medium">{formatINR(selected.totalCogs)}</span>
+                </div>
+                <div className="flex justify-between pt-1.5 border-t border-slate-100 font-bold text-[#43682F]">
+                  <span>Gross Margin:</span>
+                  <span className="tabular-nums">
+                    {formatINR(selected.subtotal - selected.totalCogs)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-lg border border-slate-200 space-y-1.5 text-xs">
+                <div className="font-semibold text-slate-800">Receipts History</div>
+                {selected.payments.length === 0 ? (
+                  <div className="text-slate-400 py-2">No receipts recorded yet.</div>
+                ) : (
+                  selected.payments.map((p) => (
+                    <div key={p.id} className="flex justify-between py-1 border-b border-slate-100 last:border-0">
+                      <span>
+                        {p.receiptNumber} ({formatDate(p.paymentDate)} • {p.account.name})
+                      </span>
+                      <span className="font-semibold text-emerald-700 tabular-nums">
+                        {formatINR(p.amount)}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </ModalShell>
+
+      <InvoicePrintModal invoice={printInvoice} onClose={() => setPrintInvoice(null)} />
+    </div>
+  );
+}

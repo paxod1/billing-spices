@@ -1,9 +1,10 @@
 param(
   [switch]$NoPull,
-  [switch]$ForceRestart
+  [switch]$ForceRestart,
+  [switch]$NoBrowser
 )
 
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'
 
 $RepoDir    = Split-Path -Parent $PSScriptRoot
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
@@ -11,6 +12,7 @@ $DataDir    = Join-Path $DesktopDir 'IsraSpices_SQL'
 $DbFile     = Join-Path $DataDir 'isra_spices.db'
 $DbUrl      = 'file:' + ($DbFile -replace '\\', '/')
 $StateFile  = Join-Path $DataDir '.launcher-state.json'
+$LaunchLog  = Join-Path $DataDir 'launcher.log'
 $ApiLog     = Join-Path $DataDir 'api.log'
 $WebLog     = Join-Path $DataDir 'web.log'
 
@@ -21,6 +23,11 @@ $ApiUrl  = "http://localhost:$ApiPort"
 
 if (!(Test-Path -LiteralPath $DataDir)) {
   New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
+}
+
+function Write-LaunchLog([string]$Msg) {
+  $ts = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+  Add-Content -LiteralPath $LaunchLog -Value "[$ts] $Msg"
 }
 
 function Show-ToastBalloon([string]$Title, [string]$Text) {
@@ -38,6 +45,13 @@ function Show-ToastBalloon([string]$Title, [string]$Text) {
     $notify.ShowBalloonTip(3500, $Title, $Text, [System.Windows.Forms.ToolTipIcon]::Info)
     Start-Sleep -Milliseconds 300
     $notify.Dispose()
+  } catch { }
+}
+
+function Show-ErrorPopup([string]$Msg) {
+  try {
+    Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
+    [System.Windows.Forms.MessageBox]::Show($Msg, 'Isra Spices ERP', 'OK', 'Error') | Out-Null
   } catch { }
 }
 
@@ -67,130 +81,156 @@ function Get-FileHashSafe([string]$Path) {
   return ''
 }
 
-$state = @{ commit = ''; pkgHash = ''; schemaHash = '' }
-if (Test-Path -LiteralPath $StateFile) {
-  try {
-    $loaded = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
-    if ($loaded.commit) { $state.commit = $loaded.commit }
-    if ($loaded.pkgHash) { $state.pkgHash = $loaded.pkgHash }
-    if ($loaded.schemaHash) { $state.schemaHash = $loaded.schemaHash }
-  } catch { }
-}
+try {
+  Write-LaunchLog 'Desktop shortcut clicked.'
 
-# 1. Auto-pull latest repo changes when clean & online (never touches Desktop\IsraSpices_SQL)
-$codeUpdated = $false
-if (-not $NoPull -and (Test-Path -LiteralPath (Join-Path $RepoDir '.git'))) {
-  try {
-    $dirty = git -C $RepoDir status --porcelain 2>$null
-    if ([string]::IsNullOrWhiteSpace(($dirty -join ''))) {
-      $beforeHead = (git -C $RepoDir rev-parse HEAD 2>$null).Trim()
-      git -C $RepoDir pull --ff-only origin main 2>$null | Out-Null
-      $afterHead = (git -C $RepoDir rev-parse HEAD 2>$null).Trim()
-      if ($beforeHead -and $afterHead -and ($beforeHead -ne $afterHead)) {
-        $codeUpdated = $true
+  $state = @{ commit = ''; pkgHash = ''; schemaHash = '' }
+  if (Test-Path -LiteralPath $StateFile) {
+    try {
+      $loaded = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
+      if ($loaded.commit) { $state.commit = [string]$loaded.commit }
+      if ($loaded.pkgHash) { $state.pkgHash = [string]$loaded.pkgHash }
+      if ($loaded.schemaHash) { $state.schemaHash = [string]$loaded.schemaHash }
+    } catch { }
+  }
+
+  # 1. Auto-pull latest repo changes when clean & non-interactive
+  $codeUpdated = $false
+  if (-not $NoPull -and (Test-Path -LiteralPath (Join-Path $RepoDir '.git'))) {
+    try {
+      $env:GIT_TERMINAL_PROMPT = '0'
+      $dirty = & git -C $RepoDir status --porcelain 2>$null
+      if ([string]::IsNullOrWhiteSpace(($dirty -join ''))) {
+        $beforeHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim()
+        & git -C $RepoDir pull --ff-only origin main 2>$null | Out-Null
+        $afterHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim()
+        if ($beforeHead -and $afterHead -and ($beforeHead -ne $afterHead)) {
+          $codeUpdated = $true
+          Write-LaunchLog "Pulled updates: $beforeHead -> $afterHead"
+        }
       }
+    } catch {
+      Write-LaunchLog "Git sync skipped: $($_.Exception.Message)"
     }
-  } catch { }
-}
+  }
 
-$currentHead = ''
-try { $currentHead = (git -C $RepoDir rev-parse HEAD 2>$null).Trim() } catch { }
-if ($state.commit -and $currentHead -and ($state.commit -ne $currentHead)) {
-  $codeUpdated = $true
-}
+  $currentHead = ''
+  try { $currentHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim() } catch { }
+  if ($state.commit -and $currentHead -and ($state.commit -ne $currentHead)) {
+    $codeUpdated = $true
+  }
 
-# 2. Check package.json & schema.prisma changes
-$curPkgHash = (Get-FileHashSafe (Join-Path $RepoDir 'package.json')) + ':' +
-              (Get-FileHashSafe (Join-Path $RepoDir 'backend\package.json')) + ':' +
-              (Get-FileHashSafe (Join-Path $RepoDir 'frontend\package.json'))
-$curSchemaHash = Get-FileHashSafe (Join-Path $RepoDir 'backend\prisma\schema.prisma')
+  # 2. Install dependencies only if missing or package.json changed
+  $curPkgHash = (Get-FileHashSafe (Join-Path $RepoDir 'package.json')) + ':' +
+                (Get-FileHashSafe (Join-Path $RepoDir 'backend\package.json')) + ':' +
+                (Get-FileHashSafe (Join-Path $RepoDir 'frontend\package.json'))
+  $curSchemaHash = Get-FileHashSafe (Join-Path $RepoDir 'backend\prisma\schema.prisma')
 
-$needInstall = (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules'))) -or
-               (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'frontend\node_modules'))) -or
-               ($state.pkgHash -and $state.pkgHash -ne $curPkgHash)
+  $needInstall = (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules'))) -or
+                 (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'frontend\node_modules'))) -or
+                 ($state.pkgHash -and $state.pkgHash -ne $curPkgHash)
 
-$dbIsNew = -not (Test-Path -LiteralPath $DbFile)
-$needDbSync = $dbIsNew -or ($state.schemaHash -ne $curSchemaHash)
-
-if ($needInstall) {
-  Show-ToastBalloon 'Isra Spices ERP' 'Installing updated dependencies...'
-  Push-Location $RepoDir
-  try {
-    cmd /c npm run install:all >> $ApiLog 2>&1
-  } finally {
+  if ($needInstall) {
+    Write-LaunchLog 'Installing npm dependencies...'
+    Show-ToastBalloon 'Isra Spices ERP' 'Installing dependencies...'
+    Push-Location $RepoDir
+    cmd /c npm run install:all >> $LaunchLog 2>&1
     Pop-Location
   }
-}
 
-if ($needDbSync) {
-  Show-ToastBalloon 'Isra Spices ERP' 'Initializing Isra Spices Desktop SQLite database...'
-  $prevDbEnv = $env:DATABASE_URL
-  $env:DATABASE_URL = $DbUrl
-  Push-Location (Join-Path $RepoDir 'backend')
-  try {
-    cmd /c npx prisma db push --skip-generate >> $ApiLog 2>&1
-    cmd /c npx prisma generate >> $ApiLog 2>&1
-    if ($dbIsNew) {
-      cmd /c npx tsx prisma/seed.ts >> $ApiLog 2>&1
+  # 3. Ensure Desktop SQLite DB exists & matches schema (never touch dev.db)
+  $dbIsNew = (-not (Test-Path -LiteralPath $DbFile)) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)
+  $needDbSync = $dbIsNew -or ($state.schemaHash -ne $curSchemaHash)
+
+  if ($needDbSync) {
+    Write-LaunchLog "Syncing Desktop SQLite DB at $DbFile (isNew=$dbIsNew)..."
+    $prevDbEnv = $env:DATABASE_URL
+    $env:DATABASE_URL = $DbUrl
+    Push-Location (Join-Path $RepoDir 'backend')
+    cmd /c "npx prisma db push --skip-generate" >> $LaunchLog 2>&1
+    if (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules\.prisma\client\index.js'))) {
+      cmd /c "npx prisma generate" >> $LaunchLog 2>&1
     }
-  } finally {
+    if ($dbIsNew) {
+      cmd /c "npx tsx prisma/seed.ts" >> $LaunchLog 2>&1
+    }
     Pop-Location
     $env:DATABASE_URL = $prevDbEnv
   }
-}
 
-@{
-  commit     = $currentHead
-  pkgHash    = $curPkgHash
-  schemaHash = $curSchemaHash
-} | ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding UTF8
+  @{
+    commit     = $currentHead
+    pkgHash    = $curPkgHash
+    schemaHash = $curSchemaHash
+  } | ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding UTF8
 
-# 3. Restart desktop servers if code updated or ForceRestart requested
-if ($codeUpdated -or $ForceRestart) {
-  Stop-PortListener -Port $ApiPort
-  Stop-PortListener -Port $WebPort
-}
-
-$apiReady = Test-HttpOk "$ApiUrl/api/health"
-$webReady = Test-HttpOk $AppUrl
-
-if (-not $apiReady -or -not $webReady) {
-  Show-ToastBalloon 'Isra Spices ERP' 'Starting local billing server & opening app...'
-}
-
-if (-not $apiReady) {
-  $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && npx tsx watch src/server.ts > `"$ApiLog`" 2>&1"
-  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
-}
-
-if (-not $webReady) {
-  $webCmd = "set `"API_URL=$ApiUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && npx next dev -p $WebPort > `"$WebLog`" 2>&1"
-  Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
-}
-
-# Wait for both API & Web to respond cleanly (up to 45s)
-$deadline = (Get-Date).AddSeconds(45)
-while ((Get-Date) -lt $deadline) {
-  if ((Test-HttpOk "$ApiUrl/api/health") -and (Test-HttpOk $AppUrl)) {
-    break
+  # 4. Start or restart isolated Desktop API (4500) and Web (3500)
+  if ($codeUpdated -or $ForceRestart) {
+    Write-LaunchLog 'Restarting Desktop servers for updated code...'
+    Stop-PortListener -Port $ApiPort
+    Stop-PortListener -Port $WebPort
   }
-  Start-Sleep -Milliseconds 600
-}
 
-# 4. Open as standalone Desktop App Window via Edge or Chrome (fallback to default browser)
-$edgePaths = @(
-  "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
-  "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
-)
-$chromePaths = @(
-  "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
-  "$env:ProgramFiles(x86)\Google\Chrome\Application\chrome.exe",
-  "$env:LocalAppData\Google\Chrome\Application\chrome.exe"
-)
+  $apiReady = Test-HttpOk "$ApiUrl/api/health"
+  $webReady = Test-HttpOk $AppUrl
 
-$browserExe = ($edgePaths + $chromePaths | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1)
-if ($browserExe) {
-  Start-Process -FilePath $browserExe -ArgumentList "--app=$AppUrl", "--window-size=1360,860" | Out-Null
-} else {
-  Start-Process $AppUrl | Out-Null
+  if (-not $apiReady -or -not $webReady) {
+    Show-ToastBalloon 'Isra Spices ERP' 'Starting Isra Spices Desktop App...'
+  }
+
+  if (-not $apiReady) {
+    Write-LaunchLog "Starting API on port $ApiPort..."
+    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
+  }
+
+  if (-not $webReady) {
+    Write-LaunchLog "Starting Frontend on port $WebPort..."
+    $webCmd = "set `"API_URL=$ApiUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
+  }
+
+  # Wait for both API and Web to become ready (up to 60s)
+  $ready = $false
+  $deadline = (Get-Date).AddSeconds(60)
+  while ((Get-Date) -lt $deadline) {
+    $a = Test-HttpOk "$ApiUrl/api/health"
+    $w = Test-HttpOk $AppUrl
+    if ($a -and $w) {
+      $ready = $true
+      break
+    }
+    Start-Sleep -Milliseconds 600
+  }
+
+  if (-not $ready) {
+    Write-LaunchLog 'Timed out waiting for API/Web readiness.'
+    Show-ErrorPopup "Isra Spices could not start within 60 seconds.`nCheck logs at:`n$DataDir\api.log`n$DataDir\web.log"
+    exit 1
+  }
+
+  Write-LaunchLog "Servers ready at $AppUrl (API: $ApiUrl). Launching window..."
+
+  if (-not $NoBrowser) {
+    $edgePaths = @(
+      "$env:ProgramFiles(x86)\Microsoft\Edge\Application\msedge.exe",
+      "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe"
+    )
+    $chromePaths = @(
+      "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+      "$env:ProgramFiles(x86)\Google\Chrome\Application\chrome.exe",
+      "$env:LocalAppData\Google\Chrome\Application\chrome.exe"
+    )
+
+    $browserExe = ($edgePaths + $chromePaths | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1)
+    if ($browserExe) {
+      Start-Process -FilePath $browserExe -ArgumentList "--app=$AppUrl", "--window-size=1360,860" | Out-Null
+    } else {
+      Start-Process $AppUrl | Out-Null
+    }
+  }
+} catch {
+  Write-LaunchLog "FATAL: $($_.Exception.Message)"
+  Show-ErrorPopup "Failed to launch Isra Spices ERP:`n$($_.Exception.Message)"
+  exit 1
 }

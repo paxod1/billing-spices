@@ -67,18 +67,31 @@ $fs.Close()
 if (!(Test-Path -LiteralPath $DataDir)) {
   New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
 }
-if (!(Test-Path -LiteralPath $DbFile)) {
+if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)) {
   $prevDbEnv = $env:DATABASE_URL
   $env:DATABASE_URL = $DbUrl
   Push-Location (Join-Path $RepoDir 'backend')
   try {
-    npx prisma db push --skip-generate | Out-Null
-    npx tsx prisma/seed.ts | Out-Null
+    cmd /c "npx prisma db push --skip-generate" | Out-Null
+    cmd /c "npx tsx prisma/seed.ts" | Out-Null
   } finally {
     Pop-Location
     $env:DATABASE_URL = $prevDbEnv
   }
 }
+
+# Save initial launcher state so double-clicking Desktop icon launches immediately
+$curHead = ''
+try { $curHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim() } catch { }
+$curPkgHash = (Get-FileHash (Join-Path $RepoDir 'package.json') -Algorithm SHA256).Hash + ':' +
+              (Get-FileHash (Join-Path $RepoDir 'backend\package.json') -Algorithm SHA256).Hash + ':' +
+              (Get-FileHash (Join-Path $RepoDir 'frontend\package.json') -Algorithm SHA256).Hash
+$curSchemaHash = (Get-FileHash (Join-Path $RepoDir 'backend\prisma\schema.prisma') -Algorithm SHA256).Hash
+@{
+  commit     = $curHead
+  pkgHash    = $curPkgHash
+  schemaHash = $curSchemaHash
+} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDir '.launcher-state.json') -Encoding UTF8
 
 # 3. Create Windows Desktop Shortcut ("Isra Spices ERP.lnk")
 $shortcutPath = Join-Path $DesktopDir 'Isra Spices ERP.lnk'

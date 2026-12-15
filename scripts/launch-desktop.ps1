@@ -68,7 +68,7 @@ function Stop-PortListener([int]$Port) {
 function Test-HttpOk([string]$Url) {
   try {
     $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
-    return ($res.StatusCode -ge 200 -and $res.StatusCode -lt 500)
+    return ($res.StatusCode -eq 200)
   } catch {
     return $false
   }
@@ -190,13 +190,14 @@ try {
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
   }
 
-  # Wait for both API and Web to become ready (up to 60s)
+  # Wait for API, Next.js page, AND Next->API proxy to return HTTP 200 before opening window
   $ready = $false
   $deadline = (Get-Date).AddSeconds(60)
   while ((Get-Date) -lt $deadline) {
     $a = Test-HttpOk "$ApiUrl/api/health"
     $w = Test-HttpOk $AppUrl
-    if ($a -and $w) {
+    $p = Test-HttpOk "$AppUrl/api/health"
+    if ($a -and $w -and $p) {
       $ready = $true
       break
     }

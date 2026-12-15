@@ -6,6 +6,7 @@ frontend/node_modules/
 # Build outputs
 backend/dist/
 frontend/.next/
+frontend/.next-desktop/
 frontend/out/
 frontend/next-env.d.ts
 *.tsbuildinfo

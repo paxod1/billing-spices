@@ -9,7 +9,8 @@
     "db:seed": "npm --prefix backend run db:seed",
     "dev": "concurrently -n \"API,WEB\" -c \"green,cyan\" \"npm --prefix backend run dev\" \"npm --prefix frontend run dev\"",
     "build": "npm --prefix backend run build && npm --prefix frontend run build",
-    "start": "concurrently -n \"API,WEB\" -c \"green,cyan\" \"npm --prefix backend run start\" \"npm --prefix frontend run start\""
+    "start": "concurrently -n \"API,WEB\" -c \"green,cyan\" \"npm --prefix backend run start\" \"npm --prefix frontend run start\"",
+    "desktop:icon": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-desktop-icon.ps1"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

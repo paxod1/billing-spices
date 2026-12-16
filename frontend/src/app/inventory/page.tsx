@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Boxes, Eye, Calculator, SlidersHorizontal, Eraser } from 'lucide-react';
+import { Plus, Search, Boxes, Eye, Calculator, SlidersHorizontal, Eraser, GitBranch } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/api';
 import { convertToKg, formatDate, formatINR, formatKg, round2 } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
+import { SortStockModal } from '@/components/modals/SortStockModal';
 
 interface Product {
   id: number;
@@ -79,6 +80,10 @@ export default function InventoryPage() {
 
   const [stockDetail, setStockDetail] = useState<ProductStockDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+
+  // Sort / Grade Stock Modal state
+  const [sortModalOpen, setSortModalOpen] = useState(false);
+  const [sortInitialProductId, setSortInitialProductId] = useState<number | null>(null);
 
   // Edit / Clear Stock Modal state
   const [adjustTarget, setAdjustTarget] = useState<Product | null>(null);
@@ -215,7 +220,17 @@ export default function InventoryPage() {
             Click any spice row to inspect latest purchases covering current stock &amp; exact 1 KG average rate
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setSortInitialProductId(null);
+              setSortModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold bg-[#F4F9F1] hover:bg-[#E5F1DE] text-[#43682F] border border-[#C9E2BA] rounded-lg"
+          >
+            <GitBranch className="w-3.5 h-3.5" /> Sort / Grade Stock
+          </button>
           <button
             type="button"
             onClick={() => openModal('NEW_PURCHASE')}
@@ -339,6 +354,19 @@ export default function InventoryPage() {
                         className="px-4 py-2.5 text-right whitespace-nowrap space-x-1.5"
                         onClick={(e) => e.stopPropagation()}
                       >
+                        {p.stockQty > 0.0001 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSortInitialProductId(p.id);
+                              setSortModalOpen(true);
+                            }}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold bg-[#F4F9F1] hover:bg-[#E5F1DE] text-[#43682F] border border-[#C9E2BA]"
+                            title="Sort / grade bulk stock into graded products"
+                          >
+                            <GitBranch className="w-3 h-3" /> Sort
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() => openAdjustModal(p)}
@@ -718,6 +746,13 @@ export default function InventoryPage() {
           </div>
         )}
       </ModalShell>
+
+      <SortStockModal
+        open={sortModalOpen}
+        initialSourceProductId={sortInitialProductId}
+        products={products}
+        onClose={() => setSortModalOpen(false)}
+      />
     </div>
   );
 }

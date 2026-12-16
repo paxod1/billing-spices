@@ -1,5 +1,11 @@
 import { prisma } from '../lib/prisma';
-import { ACCOUNT_CODES, postJournalEntry, round2 } from '../utils/accounting';
+import {
+  ACCOUNT_CODES,
+  convertToKg,
+  generateNextNumber,
+  postJournalEntry,
+  round2,
+} from '../utils/accounting';
 
 interface PurchaseItemRow {
   id: number;
@@ -17,11 +23,12 @@ interface PurchaseItemRow {
     invoiceNumber: string;
     supplierBillNo: string | null;
     invoiceDate: Date;
-    supplierId: number;
+    supplierId: number | null;
+    isInternalSort?: boolean;
     supplier: {
       id: number;
       name: string;
-    };
+    } | null;
   };
 }
 
@@ -31,7 +38,7 @@ export interface StockLotBreakdown {
   invoiceNumber: string;
   supplierBillNo: string | null;
   invoiceDate: Date;
-  supplierId: number;
+  supplierId: number | null;
   supplierName: string;
   unit: string;
   enteredQty: number;
@@ -83,7 +90,10 @@ export function calculateFifoStockValuation(
       supplierBillNo: item.purchaseInvoice.supplierBillNo,
       invoiceDate: item.purchaseInvoice.invoiceDate,
       supplierId: item.purchaseInvoice.supplierId,
-      supplierName: item.purchaseInvoice.supplier.name,
+      supplierName:
+        item.purchaseInvoice.supplier?.name ||
+        item.purchaseInvoice.supplierBillNo ||
+        'Sorted / Graded Stock',
       unit: item.unit,
       enteredQty: item.enteredQty,
       purchasedQtyKg: item.qtyKg,
@@ -374,6 +384,420 @@ export async function adjustProductStock(userId: number, input: AdjustStockInput
       adjustmentValue,
       isLoss,
       journal,
+    };
+  });
+}
+
+export interface SortOutputItemInput {
+  productId?: number;
+  newProduct?: {
+    name: string;
+    category?: string;
+    unit?: string;
+    defaultTaxRate?: number;
+    minStockAlert?: number;
+  };
+  unit?: string;
+  qty: number;
+}
+
+export interface SortStockInput {
+  sourceProductId: number;
+  inputUnit?: string;
+  inputQty: number;
+  sortingRatePerKg: number;
+  accountCode?: string;
+  date?: Date;
+  notes?: string;
+  outputs: SortOutputItemInput[];
+}
+
+export async function sortProductStock(userId: number, input: SortStockInput) {
+  if (!input.outputs || input.outputs.length === 0) {
+    throw new Error('At least one graded/sorted output spice item is required.');
+  }
+  if (input.inputQty <= 0) {
+    throw new Error('Quantity taken for sorting must be greater than zero.');
+  }
+  if (input.sortingRatePerKg < 0) {
+    throw new Error('Sorting rate per KG cannot be negative.');
+  }
+
+  const sortDate = input.date || new Date();
+
+  return prisma.$transaction(async (tx) => {
+    const sourceProduct = await tx.product.findFirst({
+      where: { id: input.sourceProductId, userId },
+    });
+    if (!sourceProduct) {
+      throw new Error('Source bulk product not found.');
+    }
+
+    const inputQtyKg = convertToKg(
+      input.inputUnit || 'KG',
+      input.inputQty,
+      sourceProduct.bagWeightKg
+    );
+    if (inputQtyKg <= 0) {
+      throw new Error('Sorted input quantity in KG must be greater than zero.');
+    }
+    if (inputQtyKg > sourceProduct.stockQty + 0.0001) {
+      throw new Error(
+        `Cannot sort ${inputQtyKg.toFixed(2)} KG of ${sourceProduct.name} — only ${sourceProduct.stockQty.toFixed(2)} KG is in stock.`
+      );
+    }
+
+    const actualInputKg = Math.min(inputQtyKg, sourceProduct.stockQty);
+    const sortingRate = Math.round(input.sortingRatePerKg * 100) / 100;
+    const sortingExpense = round2(actualInputKg * sortingRate);
+
+    let cashAccount: { id: number; code: string; name: string; balance: number } | null = null;
+    if (sortingExpense > 0) {
+      cashAccount = await tx.account.findUnique({
+        where: {
+          userId_code: {
+            userId,
+            code: input.accountCode || ACCOUNT_CODES.CASH_IN_HAND,
+          },
+        },
+      });
+      if (!cashAccount) throw new Error('Payment account for sorting expense not found.');
+      if (cashAccount.balance + 0.005 < sortingExpense) {
+        throw new Error(
+          `Insufficient balance in ${cashAccount.name} (Available: ₹${round2(cashAccount.balance).toLocaleString('en-IN')}, Needed: ₹${sortingExpense.toLocaleString('en-IN')}).`
+        );
+      }
+    }
+
+    // 1. Deduct input quantity from Source Product lots (newest-first) & capture exact stock cost
+    let needKg = actualInputKg;
+    let sourceCost = 0;
+
+    const availableLots = await tx.purchaseItem.findMany({
+      where: { productId: sourceProduct.id, remainingQtyKg: { gt: 0 } },
+      orderBy: [
+        { purchaseInvoice: { invoiceDate: 'desc' } },
+        { purchaseInvoiceId: 'desc' },
+        { id: 'desc' },
+      ],
+    });
+
+    for (const lot of availableLots) {
+      if (needKg <= 0.0001) break;
+      const takeKg = Math.min(needKg, lot.remainingQtyKg);
+      const roundedTake = Math.round(takeKg * 10000) / 10000;
+      const newRem = Math.max(0, Math.round((lot.remainingQtyKg - roundedTake) * 10000) / 10000);
+      await tx.purchaseItem.update({
+        where: { id: lot.id },
+        data: { remainingQtyKg: newRem },
+      });
+      sourceCost = round2(sourceCost + roundedTake * lot.ratePerKg);
+      needKg = Math.max(0, Math.round((needKg - roundedTake) * 10000) / 10000);
+    }
+
+    if (needKg > 0.0001) {
+      sourceCost = round2(sourceCost + needKg * sourceProduct.avgCost);
+    }
+
+    const remainingSourceStock = Math.max(
+      0,
+      Math.round((sourceProduct.stockQty - actualInputKg) * 10000) / 10000
+    );
+    let nextSourceAvgCost = sourceProduct.avgCost;
+    if (remainingSourceStock <= 0.0001) {
+      nextSourceAvgCost = 0;
+    } else {
+      const survivingLots = await tx.purchaseItem.findMany({
+        where: { productId: sourceProduct.id, remainingQtyKg: { gt: 0 } },
+        select: { remainingQtyKg: true, ratePerKg: true },
+      });
+      const remKg = survivingLots.reduce((s, l) => s + l.remainingQtyKg, 0);
+      const remVal = survivingLots.reduce((s, l) => s + l.remainingQtyKg * l.ratePerKg, 0);
+      if (remKg > 0.0001) {
+        nextSourceAvgCost = Math.round((remVal / remKg) * 10000) / 10000;
+      }
+    }
+
+    await tx.product.update({
+      where: { id: sourceProduct.id },
+      data: {
+        stockQty: remainingSourceStock,
+        avgCost: nextSourceAvgCost,
+      },
+    });
+
+    // 2. Resolve or create output products and calculate total output KG
+    const resolvedOutputs: Array<{
+      product: {
+        id: number;
+        name: string;
+        stockQty: number;
+        avgCost: number;
+        bagWeightKg: number;
+      };
+      unit: string;
+      enteredQty: number;
+      qtyKg: number;
+      isNewProduct: boolean;
+    }> = [];
+
+    const usedOutputProductIds = new Set<number>();
+
+    for (const outItem of input.outputs) {
+      if (outItem.qty <= 0) {
+        throw new Error('Each output graded quantity must be greater than zero.');
+      }
+
+      let targetProduct: {
+        id: number;
+        name: string;
+        stockQty: number;
+        avgCost: number;
+        bagWeightKg: number;
+      };
+      let isNewProduct = false;
+
+      if (outItem.productId) {
+        if (outItem.productId === sourceProduct.id) {
+          throw new Error('Output product cannot be the same as the source bulk product.');
+        }
+        const found = await tx.product.findFirst({
+          where: { id: outItem.productId, userId },
+        });
+        if (!found) {
+          throw new Error(`Selected output product #${outItem.productId} not found.`);
+        }
+        targetProduct = found;
+      } else if (outItem.newProduct?.name?.trim()) {
+        const cleanName = outItem.newProduct.name.trim();
+        if (cleanName.toLowerCase() === sourceProduct.name.toLowerCase()) {
+          throw new Error('New output product name must differ from source bulk product.');
+        }
+        const existingByName = await tx.product.findFirst({
+          where: { userId, name: cleanName },
+        });
+        if (existingByName) {
+          targetProduct = existingByName;
+        } else {
+          targetProduct = await tx.product.create({
+            data: {
+              userId,
+              name: cleanName,
+              category: outItem.newProduct.category?.trim() || sourceProduct.category || 'Cardamom',
+              unit: outItem.newProduct.unit?.trim() || 'KG',
+              bagWeightKg: sourceProduct.bagWeightKg || 50,
+              stockQty: 0,
+              avgCost: 0,
+              defaultTaxRate: outItem.newProduct.defaultTaxRate ?? sourceProduct.defaultTaxRate ?? 5,
+              minStockAlert: outItem.newProduct.minStockAlert ?? 25,
+            },
+          });
+          isNewProduct = true;
+        }
+      } else {
+        throw new Error('Please choose an existing product or enter a new product name for every output row.');
+      }
+
+      if (usedOutputProductIds.has(targetProduct.id)) {
+        throw new Error(`Duplicate output product "${targetProduct.name}". Combine quantities into one row.`);
+      }
+      usedOutputProductIds.add(targetProduct.id);
+
+      const unit = outItem.unit || 'KG';
+      const qtyKg = convertToKg(unit, outItem.qty, targetProduct.bagWeightKg);
+      if (qtyKg <= 0) {
+        throw new Error(`Output quantity for ${targetProduct.name} must be greater than zero.`);
+      }
+
+      resolvedOutputs.push({
+        product: targetProduct,
+        unit,
+        enteredQty: outItem.qty,
+        qtyKg,
+        isNewProduct,
+      });
+    }
+
+    const totalOutputKg =
+      Math.round(resolvedOutputs.reduce((s, r) => s + r.qtyKg, 0) * 10000) / 10000;
+    if (totalOutputKg <= 0) {
+      throw new Error('Total output weight must be greater than zero.');
+    }
+
+    // 3. Allocate sourceCost proportionally across graded output items
+    let allocatedCostSoFar = 0;
+    const outputLots: Array<{
+      productId: number;
+      productName: string;
+      unit: string;
+      enteredQty: number;
+      qtyKg: number;
+      ratePerKg: number;
+      lineTotal: number;
+      isNewProduct: boolean;
+    }> = [];
+
+    for (let i = 0; i < resolvedOutputs.length; i++) {
+      const r = resolvedOutputs[i];
+      const isLast = i === resolvedOutputs.length - 1;
+      const itemCost = isLast
+        ? round2(Math.max(0, sourceCost - allocatedCostSoFar))
+        : round2((sourceCost * r.qtyKg) / totalOutputKg);
+      allocatedCostSoFar = round2(allocatedCostSoFar + itemCost);
+
+      const itemRatePerKg = Math.round((itemCost / r.qtyKg) * 10000) / 10000;
+      const existingStock = Math.max(0, r.product.stockQty);
+      const newStock = Math.round((existingStock + r.qtyKg) * 10000) / 10000;
+      const newAvgCost =
+        newStock > 0
+          ? Math.round(((existingStock * r.product.avgCost + itemCost) / newStock) * 10000) / 10000
+          : itemRatePerKg;
+
+      await tx.product.update({
+        where: { id: r.product.id },
+        data: {
+          stockQty: newStock,
+          avgCost: newAvgCost,
+        },
+      });
+
+      outputLots.push({
+        productId: r.product.id,
+        productName: r.product.name,
+        unit: r.unit,
+        enteredQty: r.enteredQty,
+        qtyKg: r.qtyKg,
+        ratePerKg: itemRatePerKg,
+        lineTotal: itemCost,
+        isNewProduct: r.isNewProduct,
+      });
+    }
+
+    // 4. Create internal Sorting Batch PurchaseInvoice/PurchaseItem lots so Inventory History & Sales Lot Selector track every grade cleanly
+    const batchNumber = await generateNextNumber(
+      tx,
+      userId,
+      'SRT',
+      'purchaseInvoice',
+      'invoiceNumber'
+    );
+    const company = await tx.companySetting.findUnique({ where: { userId } });
+
+    await tx.purchaseInvoice.create({
+      data: {
+        userId,
+        invoiceNumber: batchNumber,
+        supplierBillNo: `Sorted from ${sourceProduct.name} (${actualInputKg.toFixed(2)} KG)`,
+        supplierId: null,
+        isInternalSort: true,
+        companyAddress:
+          company?.address || 'Isra Spices, Main Bazaar Road, Kumily, Idukki, Kerala - 685509',
+        supplierAddress: null,
+        invoiceDate: sortDate,
+        withTax: false,
+        taxType: 'CGST_SGST',
+        subtotal: round2(sourceCost),
+        taxAmount: 0,
+        totalAmount: round2(sourceCost),
+        paidAmount: 0,
+        balanceDue: 0,
+        status: 'PAID',
+        notes: input.notes?.trim() || `Bulk sorting batch ${batchNumber}`,
+        items: {
+          create: outputLots.map((o) => ({
+            productId: o.productId,
+            unit: o.unit,
+            enteredQty: o.enteredQty,
+            qtyKg: o.qtyKg,
+            remainingQtyKg: o.qtyKg,
+            ratePerKg: o.ratePerKg,
+            taxPercent: 0,
+            taxAmount: 0,
+            lineTotal: o.lineTotal,
+          })),
+        },
+      },
+    });
+
+    if (sourceCost > 0) {
+      const outputSummary = outputLots
+        .map((o) => `${o.productName} (${o.qtyKg.toFixed(2)} KG)`)
+        .join(', ');
+      await postJournalEntry(tx, userId, {
+        date: sortDate,
+        referenceType: 'STOCK_SORT',
+        referenceId: batchNumber,
+        description: `Sorted ${actualInputKg.toFixed(2)} KG ${sourceProduct.name} into ${outputSummary}`,
+        lines: [
+          {
+            accountCode: ACCOUNT_CODES.INVENTORY_ASSET,
+            debit: round2(sourceCost),
+            narration: `Graded stock added: ${outputSummary}`,
+          },
+          {
+            accountCode: ACCOUNT_CODES.INVENTORY_ASSET,
+            credit: round2(sourceCost),
+            narration: `Bulk stock sorted: ${sourceProduct.name} (${actualInputKg.toFixed(2)} KG)`,
+          },
+        ],
+      });
+    }
+
+    // 5. Book Sorting Expense (per KG rate × input KG) deducting from Cash / Bank Account
+    let expenseNumber: string | null = null;
+    if (sortingExpense > 0 && cashAccount) {
+      expenseNumber = await generateNextNumber(tx, userId, 'EXP', 'expense', 'expenseNumber');
+      const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
+      const expNote =
+        input.notes?.trim() ||
+        `Sorting ${actualInputKg.toFixed(2)} KG of ${sourceProduct.name} @ ₹${sortingRate.toFixed(2)}/KG (${batchNumber})`;
+
+      await tx.expense.create({
+        data: {
+          userId,
+          expenseNumber,
+          date: sortDate,
+          category: 'Grading & Sorting',
+          amount: sortingExpense,
+          accountId: cashAccount.id,
+          paymentMode,
+          notes: expNote,
+        },
+      });
+
+      await postJournalEntry(tx, userId, {
+        date: sortDate,
+        referenceType: 'EXPENSE',
+        referenceId: expenseNumber,
+        description: `Sorting Expense (${sourceProduct.name} — ${batchNumber})`,
+        lines: [
+          {
+            accountCode: ACCOUNT_CODES.OPERATING_EXPENSES,
+            debit: sortingExpense,
+            narration: `Grading & Sorting — ${actualInputKg.toFixed(2)} KG @ ₹${sortingRate.toFixed(2)}/KG`,
+          },
+          {
+            accountCode: cashAccount.code,
+            credit: sortingExpense,
+            narration: `Paid from ${cashAccount.name} — ${expenseNumber}`,
+          },
+        ],
+      });
+    }
+
+    const wastageKg = Math.max(0, Math.round((actualInputKg - totalOutputKg) * 10000) / 10000);
+
+    return {
+      batchNumber,
+      sourceProductName: sourceProduct.name,
+      inputQtyKg: actualInputKg,
+      sourceCost: round2(sourceCost),
+      totalOutputKg,
+      wastageKg,
+      sortingRatePerKg: sortingRate,
+      sortingExpense,
+      expenseNumber,
+      outputs: outputLots,
     };
   });
 }

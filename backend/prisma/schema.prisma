@@ -127,8 +127,9 @@ model PurchaseInvoice {
   user            User              @relation(fields: [userId], references: [id])
   invoiceNumber   String
   supplierBillNo  String?
-  supplierId      Int
-  supplier        Supplier          @relation(fields: [supplierId], references: [id])
+  supplierId      Int?
+  supplier        Supplier?         @relation(fields: [supplierId], references: [id])
+  isInternalSort  Boolean           @default(false)
   companyAddress  String
   supplierAddress String?
   invoiceDate     DateTime

@@ -62,6 +62,7 @@ router.get('/purchases', async (req, res, next) => {
     const invoices = await prisma.purchaseInvoice.findMany({
       where: {
         userId,
+        isInternalSort: false,
         ...(status && status !== 'ALL' ? { status } : {}),
         ...(supplierId ? { supplierId } : {}),
       },

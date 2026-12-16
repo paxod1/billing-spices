@@ -211,7 +211,7 @@ export async function getDashboardSummary(userId: number) {
       orderBy: { invoiceDate: 'desc' },
     }),
     prisma.purchaseInvoice.findMany({
-      where: { userId, balanceDue: { gt: 0 } },
+      where: { userId, isInternalSort: false, balanceDue: { gt: 0 } },
       include: { supplier: true },
       orderBy: { invoiceDate: 'desc' },
     }),

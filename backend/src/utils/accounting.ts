@@ -69,7 +69,7 @@ export async function generateNextNumber(
     });
   } else if (table === 'purchaseInvoice') {
     rows = await tx.purchaseInvoice.findMany({
-      where: { userId },
+      where: { userId, invoiceNumber: { startsWith: `${prefix}-` } },
       select: { invoiceNumber: true },
       orderBy: { id: 'desc' },
       take: 20,

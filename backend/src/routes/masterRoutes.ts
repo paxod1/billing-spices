@@ -15,6 +15,7 @@ import {
   getAvailableLotsForProduct,
   getProductsWithFifoValuation,
   getProductStockDetail,
+  sortProductStock,
 } from '../services/inventoryService';
 
 const router = Router();
@@ -97,6 +98,47 @@ router.get('/products/:id/available-lots', async (req, res, next) => {
       return;
     }
     res.json(data);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/products/sort-stock', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const schema = z.object({
+      sourceProductId: z.number().int().positive(),
+      inputUnit: z.string().default('KG'),
+      inputQty: z.number().positive(),
+      sortingRatePerKg: z.number().min(0).default(0),
+      accountCode: z.enum(['1000', '1010']).optional(),
+      date: z.string().optional(),
+      notes: z.string().optional(),
+      outputs: z
+        .array(
+          z.object({
+            productId: z.number().int().positive().optional(),
+            newProduct: z
+              .object({
+                name: z.string().min(1),
+                category: z.string().optional(),
+                unit: z.string().optional(),
+                defaultTaxRate: z.number().min(0).max(28).optional(),
+                minStockAlert: z.number().min(0).optional(),
+              })
+              .optional(),
+            unit: z.string().default('KG'),
+            qty: z.number().positive(),
+          })
+        )
+        .min(1),
+    });
+    const parsed = schema.parse(req.body);
+    const result = await sortProductStock(userId, {
+      ...parsed,
+      date: parsed.date ? new Date(parsed.date) : new Date(),
+    });
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }

@@ -11,9 +11,10 @@ frontend/out/
 frontend/next-env.d.ts
 *.tsbuildinfo
 
-# Environment & local databases
+# Environment & local databases & per-laptop brand override
 .env
 .env.*
+brand.local.json
 backend/.env
 frontend/.env*
 backend/prisma/*.db

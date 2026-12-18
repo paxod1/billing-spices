@@ -7,10 +7,29 @@ import {
   signToken,
   verifyPassword,
 } from '../utils/auth';
+import { getBrandConfig } from '../utils/brand';
 import { ensureUserWorkspace } from '../utils/workspace';
 import { AuthenticatedRequest, requireAuth } from '../middleware/authMiddleware';
 
 const router = Router();
+
+router.get('/brand', async (_req, res) => {
+  const brand = getBrandConfig();
+  try {
+    const setting = await prisma.companySetting.findFirst({
+      orderBy: { id: 'asc' },
+      select: { companyName: true, tagline: true, address: true },
+    });
+    res.json({
+      companyName: setting?.companyName || brand.companyName,
+      tagline: setting?.tagline || brand.tagline,
+      subTagline: brand.subTagline,
+      address: setting?.address || brand.address,
+    });
+  } catch {
+    res.json(brand);
+  }
+});
 
 router.post('/auth/login', async (req, res, next) => {
   try {

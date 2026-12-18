@@ -1,22 +1,24 @@
 import { prisma } from '../lib/prisma';
 import { STANDARD_ACCOUNTS } from './accounting';
+import { getBrandConfig } from './brand';
 
 /**
- * Ensures a user's isolated CompanySetting and 12 Chart of Accounts exist
+ * Ensures a user's isolated CompanySetting and Chart of Accounts exist
  * without altering any existing balances or other users' workspaces.
  */
 export async function ensureUserWorkspace(userId: number) {
+  const brand = getBrandConfig();
   await prisma.companySetting.upsert({
     where: { userId },
     update: {},
     create: {
       userId,
-      companyName: 'Isra Spices',
-      tagline: 'Wholesale & Retail Spice Merchants',
-      address: 'Main Bazaar Road, Kumily, Idukki, Kerala - 685509',
-      phone: '+91 94470 55123',
-      email: 'accounts@israspices.in',
-      gstin: '32AAACI1234F1Z5',
+      companyName: brand.companyName,
+      tagline: brand.tagline,
+      address: brand.address,
+      phone: brand.phone,
+      email: brand.email,
+      gstin: brand.gstin,
       defaultUnit: 'KG',
     },
   });

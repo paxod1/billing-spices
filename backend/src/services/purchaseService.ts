@@ -6,6 +6,7 @@ import {
   postJournalEntry,
   round2,
 } from '../utils/accounting';
+import { getBrandConfig } from '../utils/brand';
 
 export interface PurchaseItemInput {
   productId: number;
@@ -40,10 +41,11 @@ export async function createPurchaseInvoice(userId: number, input: CreatePurchas
     if (!supplier) throw new Error('Selected supplier does not exist.');
 
     const company = await tx.companySetting.findUnique({ where: { userId } });
+    const brand = getBrandConfig();
     const companyAddress =
       input.companyAddress?.trim() ||
       company?.address ||
-      'Isra Spices, Main Bazaar Road, Kumily, Idukki, Kerala - 685509';
+      `${brand.companyName}, ${brand.address}`;
 
     let subtotal = 0;
     let totalTax = 0;

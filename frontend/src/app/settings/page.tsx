@@ -6,10 +6,10 @@ import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { useApp, CompanySetting } from '@/context/AppContext';
 
 export default function SettingsPage() {
-  const { triggerRefresh, showToast } = useApp();
+  const { triggerRefresh, showToast, brand } = useApp();
   const [form, setForm] = useState({
-    companyName: 'Isra Spices',
-    tagline: 'Wholesale & Retail Spice Merchants',
+    companyName: brand.companyName,
+    tagline: brand.tagline,
     address: '',
     phone: '',
     email: '',
@@ -82,7 +82,7 @@ export default function SettingsPage() {
       <div>
         <h1 className="text-xl font-bold text-slate-900">Company Profile &amp; Invoice Settings</h1>
         <p className="text-xs text-slate-500 mt-0.5">
-          Configure Isra Spices&apos; default billing address, GSTIN &amp; print header details
+          Configure {form.companyName || brand.companyName}&apos;s default billing address, GSTIN &amp; print header details
         </p>
       </div>
 

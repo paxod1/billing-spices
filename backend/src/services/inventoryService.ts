@@ -6,6 +6,7 @@ import {
   postJournalEntry,
   round2,
 } from '../utils/accounting';
+import { getBrandConfig } from '../utils/brand';
 
 interface PurchaseItemRow {
   id: number;
@@ -682,6 +683,7 @@ export async function sortProductStock(userId: number, input: SortStockInput) {
       'invoiceNumber'
     );
     const company = await tx.companySetting.findUnique({ where: { userId } });
+    const brand = getBrandConfig();
 
     await tx.purchaseInvoice.create({
       data: {
@@ -690,8 +692,7 @@ export async function sortProductStock(userId: number, input: SortStockInput) {
         supplierBillNo: `Sorted from ${sourceProduct.name} (${actualInputKg.toFixed(2)} KG)`,
         supplierId: null,
         isInternalSort: true,
-        companyAddress:
-          company?.address || 'Isra Spices, Main Bazaar Road, Kumily, Idukki, Kerala - 685509',
+        companyAddress: company?.address || `${brand.companyName}, ${brand.address}`,
         supplierAddress: null,
         invoiceDate: sortDate,
         withTax: false,

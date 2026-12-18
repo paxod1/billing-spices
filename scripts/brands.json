@@ -1,0 +1,28 @@
+{
+  "isra": {
+    "key": "isra",
+    "companyName": "Isra Spices",
+    "tagline": "Wholesale & Retail Spice Merchants",
+    "subTagline": "Idukki • Spice ERP",
+    "address": "Main Bazaar Road, Kumily, Idukki, Kerala - 685509",
+    "phone": "+91 94470 55123",
+    "email": "accounts@israspices.in",
+    "gstin": "32AAACI1234F1Z5",
+    "shortcutName": "Isra Spices ERP",
+    "dataDirName": "IsraSpices_SQL",
+    "dbFileName": "isra_spices.db"
+  },
+  "trinty": {
+    "key": "trinty",
+    "companyName": "Trinty Group",
+    "tagline": "Wholesale & Retail Spice Merchants",
+    "subTagline": "Trinty Group • Spice ERP",
+    "address": "Kerala, India",
+    "phone": "",
+    "email": "accounts@trintygroup.in",
+    "gstin": "",
+    "shortcutName": "Trinty Group ERP",
+    "dataDirName": "TrintyGroup_SQL",
+    "dbFileName": "trinty_group.db"
+  }
+}

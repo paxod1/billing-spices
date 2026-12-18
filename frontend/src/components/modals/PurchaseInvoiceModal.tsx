@@ -33,7 +33,7 @@ interface LineRow {
 }
 
 export function PurchaseInvoiceModal() {
-  const { activeModal, modalPayload, closeModal, triggerRefresh, showToast, company, cashInHand, bankBalance } =
+  const { activeModal, modalPayload, closeModal, triggerRefresh, showToast, company, brand, cashInHand, bankBalance } =
     useApp();
   const open = activeModal === 'NEW_PURCHASE';
 
@@ -87,7 +87,7 @@ export function PurchaseInvoiceModal() {
     setShowNewSupplier(false);
     setShowNewProduct(false);
     setCompanyAddress(
-      company?.address || 'Isra Spices, Main Bazaar Road, Kumily, Idukki, Kerala - 685509'
+      company?.address || `${brand.companyName}, ${brand.address}`
     );
     setItems([{ productId: '', unit: 'KG', qty: '', ratePerKg: '', taxPercent: '5' }]);
 
@@ -106,7 +106,7 @@ export function PurchaseInvoiceModal() {
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load lookup data'));
-  }, [open, modalPayload.supplierId, company]);
+  }, [open, modalPayload.supplierId, company, brand]);
 
   const handleSelectSupplier = (id: string) => {
     setSupplierId(id);

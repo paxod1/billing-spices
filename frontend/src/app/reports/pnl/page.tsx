@@ -22,7 +22,8 @@ interface PnlData {
 }
 
 export default function ProfitAndLossPage() {
-  const { refreshTick } = useApp();
+  const { refreshTick, company, brand } = useApp();
+  const brandName = company?.companyName || brand.companyName;
   const [data, setData] = useState<PnlData | null>(null);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -114,7 +115,7 @@ export default function ProfitAndLossPage() {
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs max-w-4xl">
         <div className="px-5 py-3.5 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
           <span className="text-xs font-bold uppercase tracking-wider text-slate-700">
-            Isra Spices — Income Statement
+            {brandName} — Income Statement
           </span>
           <span className="text-xs text-slate-500">
             {startDate || endDate ? `${startDate || 'Start'} to ${endDate || 'Present'}` : 'All-Time Cumulative'}

@@ -85,7 +85,9 @@ const NAV_GROUPS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { user, authLoading, logout, cashInHand, bankBalance, openModal } = useApp();
+  const { user, authLoading, logout, cashInHand, bankBalance, openModal, company, brand } = useApp();
+  const brandName = company?.companyName || brand.companyName;
+  const brandSub = brand.subTagline || company?.tagline || 'Spice Billing ERP';
   const [collapsed, setCollapsed] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
 
@@ -105,7 +107,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="flex items-center gap-2.5 text-xs font-medium text-slate-500">
           <Loader2 className="w-4 h-4 animate-spin text-[#689D4B]" />
-          Loading Isra Spices ERP...
+          Loading {brandName} ERP...
         </div>
       </div>
     );
@@ -132,10 +134,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
               <div className="min-w-0">
                 <div className="text-sm font-bold text-slate-900 leading-tight truncate">
-                  Isra Spices
+                  {brandName}
                 </div>
                 <div className="text-[10px] font-medium text-[#55843B] truncate">
-                  Idukki • Spice ERP
+                  {brandSub}
                 </div>
               </div>
             </Link>

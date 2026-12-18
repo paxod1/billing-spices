@@ -7,9 +7,23 @@ param(
 $ErrorActionPreference = 'Continue'
 
 $RepoDir    = Split-Path -Parent $PSScriptRoot
+$BrandsFile = Join-Path $PSScriptRoot 'brands.json'
+$LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
+
+if (Test-Path -LiteralPath $LocalBrandFile) {
+  $ActiveBrand = Get-Content -LiteralPath $LocalBrandFile -Raw | ConvertFrom-Json
+} else {
+  $ActiveBrand = (Get-Content -LiteralPath $BrandsFile -Raw | ConvertFrom-Json).isra
+}
+
+$BrandName   = [string]$ActiveBrand.companyName
+$AppTitle    = [string]$ActiveBrand.shortcutName
+$DataDirName = [string]$ActiveBrand.dataDirName
+$DbFileName  = [string]$ActiveBrand.dbFileName
+
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
-$DataDir    = Join-Path $DesktopDir 'IsraSpices_SQL'
-$DbFile     = Join-Path $DataDir 'isra_spices.db'
+$DataDir    = Join-Path $DesktopDir $DataDirName
+$DbFile     = Join-Path $DataDir $DbFileName
 $DbUrl      = 'file:' + ($DbFile -replace '\\', '/')
 $StateFile  = Join-Path $DataDir '.launcher-state.json'
 $LaunchLog  = Join-Path $DataDir 'launcher.log'
@@ -51,7 +65,7 @@ function Show-ToastBalloon([string]$Title, [string]$Text) {
 function Show-ErrorPopup([string]$Msg) {
   try {
     Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
-    [System.Windows.Forms.MessageBox]::Show($Msg, 'Isra Spices ERP', 'OK', 'Error') | Out-Null
+    [System.Windows.Forms.MessageBox]::Show($Msg, $AppTitle, 'OK', 'Error') | Out-Null
   } catch { }
 }
 
@@ -132,7 +146,7 @@ try {
 
   if ($needInstall) {
     Write-LaunchLog 'Installing npm dependencies...'
-    Show-ToastBalloon 'Isra Spices ERP' 'Installing dependencies...'
+    Show-ToastBalloon $AppTitle 'Installing dependencies...'
     Push-Location $RepoDir
     cmd /c npm run install:all >> $LaunchLog 2>&1
     Pop-Location
@@ -175,12 +189,12 @@ try {
   $webReady = Test-HttpOk $AppUrl
 
   if (-not $apiReady -or -not $webReady) {
-    Show-ToastBalloon 'Isra Spices ERP' 'Starting Isra Spices Desktop App...'
+    Show-ToastBalloon $AppTitle "Starting $AppTitle..."
   }
 
   if (-not $apiReady) {
-    Write-LaunchLog "Starting API on port $ApiPort..."
-    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
+    Write-LaunchLog "Starting API on port $ApiPort for $BrandName..."
+    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"BRAND_NAME=$BrandName`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
   }
 
@@ -206,7 +220,7 @@ try {
 
   if (-not $ready) {
     Write-LaunchLog 'Timed out waiting for API/Web readiness.'
-    Show-ErrorPopup "Isra Spices could not start within 60 seconds.`nCheck logs at:`n$DataDir\api.log`n$DataDir\web.log"
+    Show-ErrorPopup "$AppTitle could not start within 60 seconds.`nCheck logs at:`n$DataDir\api.log`n$DataDir\web.log"
     exit 1
   }
 
@@ -232,6 +246,6 @@ try {
   }
 } catch {
   Write-LaunchLog "FATAL: $($_.Exception.Message)"
-  Show-ErrorPopup "Failed to launch Isra Spices ERP:`n$($_.Exception.Message)"
+  Show-ErrorPopup "Failed to launch ${AppTitle}:`n$($_.Exception.Message)"
   exit 1
 }

@@ -45,12 +45,13 @@ export function InvoicePrintModal({
   invoice: PrintableInvoice | null;
   onClose: () => void;
 }) {
-  const { company } = useApp();
+  const { company, brand } = useApp();
   const [format, setFormat] = useState<'A4' | 'THERMAL'>('A4');
 
   if (!invoice) return null;
 
   const isPurchase = invoice.kind === 'PURCHASE';
+  const brandName = company?.companyName || brand.companyName;
 
   return (
     <div
@@ -115,15 +116,13 @@ export function InvoicePrintModal({
               <div className="flex justify-between items-start border-b-2 border-[#689D4B] pb-5">
                 <div>
                   <h1 className="text-2xl font-bold text-[#43682F] tracking-tight">
-                    {company?.companyName || 'Isra Spices'}
+                    {brandName}
                   </h1>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {company?.tagline || 'Wholesale & Retail Spice Merchants'}
+                    {company?.tagline || brand.tagline}
                   </p>
                   <p className="text-xs text-slate-600 mt-2 max-w-xs">
-                    {invoice.companyAddress ||
-                      company?.address ||
-                      'Main Bazaar Road, Kumily, Idukki, Kerala - 685509'}
+                    {invoice.companyAddress || company?.address || brand.address}
                   </p>
                   <p className="text-xs text-slate-600 mt-0.5">
                     Ph: {company?.phone || '+91 94470 55123'}
@@ -162,7 +161,7 @@ export function InvoicePrintModal({
                   </div>
                   {isPurchase ? (
                     <div className="text-slate-700 mt-1">
-                      <div className="font-semibold">{company?.companyName || 'Isra Spices'}</div>
+                      <div className="font-semibold">{brandName}</div>
                       <div>{invoice.companyAddress || company?.address}</div>
                     </div>
                   ) : (
@@ -223,7 +222,7 @@ export function InvoicePrintModal({
                     </>
                   )}
                   <div className="mt-6 pt-6 border-t border-dashed border-slate-300 text-[11px]">
-                    Authorised Signatory — {company?.companyName || 'Isra Spices'}
+                    Authorised Signatory — {brandName}
                   </div>
                 </div>
                 <div className="w-64 space-y-1.5">
@@ -270,8 +269,8 @@ export function InvoicePrintModal({
             /* 80mm Thermal Receipt Format */
             <div className="bg-white border border-slate-300 p-4 mx-auto w-[320px] font-mono text-[11px] text-slate-900 shadow-sm print-reset">
               <div className="text-center border-b border-dashed border-slate-400 pb-2">
-                <div className="text-sm font-bold">{company?.companyName || 'ISRA SPICES'}</div>
-                <div>{company?.address || 'Kumily, Idukki, Kerala'}</div>
+                <div className="text-sm font-bold">{brandName.toUpperCase()}</div>
+                <div>{company?.address || brand.address}</div>
                 <div>Ph: {company?.phone || '+91 94470 55123'}</div>
                 {invoice.withTax && company?.gstin && <div>GSTIN: {company.gstin}</div>}
               </div>
@@ -324,7 +323,7 @@ export function InvoicePrintModal({
                 </div>
               </div>
               <div className="text-center pt-3 border-t border-dashed border-slate-400">
-                Thank you for trading with Isra Spices!
+                Thank you for trading with {brandName}!
               </div>
             </div>
           )}

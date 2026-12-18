@@ -91,7 +91,8 @@ interface DashboardData {
 }
 
 export default function DashboardPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, company, brand } = useApp();
+  const brandName = company?.companyName || brand.companyName;
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -104,7 +105,7 @@ export default function DashboardPage() {
 
   if (loading && !data) {
     return (
-      <div className="p-8 text-center text-xs text-slate-500">Loading Isra Spices workspace...</div>
+      <div className="p-8 text-center text-xs text-slate-500">Loading {brandName} workspace...</div>
     );
   }
 
@@ -115,9 +116,9 @@ export default function DashboardPage() {
       {/* Page Title */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">Isra Spices — Operations & Financial Overview</h1>
+          <h1 className="text-xl font-bold text-slate-900">{brandName} — Operations &amp; Financial Overview</h1>
           <p className="text-xs text-slate-500 mt-0.5">
-            Real-time Double-Entry ERP • Idukki, Kerala
+            Real-time Double-Entry ERP • {company?.address || brand.address}
           </p>
         </div>
         <div className="flex items-center gap-2">

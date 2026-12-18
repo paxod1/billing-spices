@@ -1,16 +1,18 @@
 import { prisma } from '../src/lib/prisma';
 import { hashPassword } from '../src/utils/auth';
+import { getBrandConfig } from '../src/utils/brand';
 import { ensureUserWorkspace } from '../src/utils/workspace';
 
 async function main() {
-  console.log('Ensuring Admin & Super Admin logins and isolated workspaces exist (non-destructive)...');
+  const brand = getBrandConfig();
+  console.log(`Ensuring Admin & Super Admin logins for "${brand.companyName}" (non-destructive)...`);
 
   const adminUser = await prisma.user.upsert({
     where: { username: 'admin' },
     update: {},
     create: {
       username: 'admin',
-      name: 'Isra Spices Admin',
+      name: `${brand.companyName} Admin`,
       role: 'ADMIN',
       passwordHash: hashPassword('admin123'),
     },
@@ -22,7 +24,7 @@ async function main() {
     update: {},
     create: {
       username: 'superadmin',
-      name: 'Isra Spices Super Admin',
+      name: `${brand.companyName} Super Admin`,
       role: 'SUPER_ADMIN',
       passwordHash: hashPassword('superadmin123'),
     },

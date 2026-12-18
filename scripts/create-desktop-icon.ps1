@@ -1,9 +1,51 @@
+﻿param(
+  [string]$Brand = 'isra',
+  [string]$CompanyName = '',
+  [string]$Address = '',
+  [string]$Phone = '',
+  [string]$Email = '',
+  [string]$Gstin = ''
+)
+
 $ErrorActionPreference = 'Stop'
 
 $RepoDir    = Split-Path -Parent $PSScriptRoot
+$BrandsFile = Join-Path $PSScriptRoot 'brands.json'
+$BrandsJson = Get-Content -LiteralPath $BrandsFile -Raw | ConvertFrom-Json
+$Preset     = $BrandsJson.$Brand
+if (-not $Preset) {
+  throw "Unknown brand preset '$Brand'. Available: isra, trinty"
+}
+
+$ActiveCompany   = if ($CompanyName) { $CompanyName } else { [string]$Preset.companyName }
+$SafeSlug        = ($ActiveCompany -replace '[^a-zA-Z0-9]', '')
+$DataDirName     = if ($CompanyName) { "${SafeSlug}_SQL" } else { [string]$Preset.dataDirName }
+$DbFileName      = if ($CompanyName) { ($ActiveCompany.ToLower() -replace '[^a-z0-9]+', '_') + '.db' } else { [string]$Preset.dbFileName }
+$ShortcutTitle   = if ($CompanyName) { "$ActiveCompany ERP" } else { [string]$Preset.shortcutName }
+
+$BrandPayload = @{
+  key          = $Brand
+  companyName  = $ActiveCompany
+  tagline      = [string]$Preset.tagline
+  subTagline   = if ($CompanyName) { "$ActiveCompany • Spice ERP" } else { [string]$Preset.subTagline }
+  address      = if ($Address) { $Address } else { [string]$Preset.address }
+  phone        = if ($Phone) { $Phone } else { [string]$Preset.phone }
+  email        = if ($Email) { $Email } else { [string]$Preset.email }
+  gstin        = if ($Gstin) { $Gstin } else { [string]$Preset.gstin }
+  shortcutName = $ShortcutTitle
+  dataDirName  = $DataDirName
+  dbFileName   = $DbFileName
+}
+
+$LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
+if ($Brand -ne 'isra' -or $CompanyName) {
+  $BrandPayload | ConvertTo-Json | Set-Content -LiteralPath $LocalBrandFile -Encoding UTF8
+  Write-Output "Configured local brand override: $LocalBrandFile ($ActiveCompany)"
+}
+
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
-$DataDir    = Join-Path $DesktopDir 'IsraSpices_SQL'
-$DbFile     = Join-Path $DataDir 'isra_spices.db'
+$DataDir    = Join-Path $DesktopDir $DataDirName
+$DbFile     = Join-Path $DataDir $DbFileName
 $DbUrl      = 'file:' + ($DbFile -replace '\\', '/')
 $IconPath   = Join-Path $PSScriptRoot 'isra-spices.ico'
 $LauncherPs = Join-Path $PSScriptRoot 'launch-desktop.ps1'
@@ -70,13 +112,22 @@ if (!(Test-Path -LiteralPath $DataDir)) {
 if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)) {
   $prevDbEnv = $env:DATABASE_URL
   $env:DATABASE_URL = $DbUrl
+  $env:BRAND_NAME = $BrandPayload.companyName
+  $env:BRAND_TAGLINE = $BrandPayload.tagline
+  $env:BRAND_SUBTAGLINE = $BrandPayload.subTagline
+  $env:BRAND_ADDRESS = $BrandPayload.address
+  $env:BRAND_PHONE = $BrandPayload.phone
+  $env:BRAND_EMAIL = $BrandPayload.email
+  $env:BRAND_GSTIN = $BrandPayload.gstin
   Push-Location (Join-Path $RepoDir 'backend')
   try {
     cmd /c "npx prisma db push --skip-generate" | Out-Null
+    cmd /c "npx prisma generate" | Out-Null
     cmd /c "npx tsx prisma/seed.ts" | Out-Null
   } finally {
     Pop-Location
     $env:DATABASE_URL = $prevDbEnv
+    Remove-Item Env:\BRAND_NAME, Env:\BRAND_TAGLINE, Env:\BRAND_SUBTAGLINE, Env:\BRAND_ADDRESS, Env:\BRAND_PHONE, Env:\BRAND_EMAIL, Env:\BRAND_GSTIN -ErrorAction SilentlyContinue
   }
 }
 
@@ -93,15 +144,15 @@ $curSchemaHash = (Get-FileHash (Join-Path $RepoDir 'backend\prisma\schema.prisma
   schemaHash = $curSchemaHash
 } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $DataDir '.launcher-state.json') -Encoding UTF8
 
-# 3. Create Windows Desktop Shortcut ("Isra Spices ERP.lnk")
-$shortcutPath = Join-Path $DesktopDir 'Isra Spices ERP.lnk'
+# 3. Create Windows Desktop Shortcut
+$shortcutPath = Join-Path $DesktopDir "$ShortcutTitle.lnk"
 $wsh = New-Object -ComObject WScript.Shell
 $sc = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath = 'powershell.exe'
 $sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$LauncherPs`""
 $sc.WorkingDirectory = $RepoDir
 $sc.IconLocation = "$IconPath,0"
-$sc.Description = 'Launch Isra Spices ERP Desktop App (with Desktop SQLite DB)'
+$sc.Description = "Launch $ShortcutTitle Desktop App (with Desktop SQLite DB)"
 $sc.Save()
 
 Write-Output "Created Desktop Icon: $shortcutPath"

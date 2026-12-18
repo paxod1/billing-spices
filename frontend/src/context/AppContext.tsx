@@ -36,6 +36,13 @@ export interface CompanySetting {
   defaultUnit: string;
 }
 
+export interface BrandInfo {
+  companyName: string;
+  tagline: string;
+  subTagline: string;
+  address: string;
+}
+
 export interface AuthUser {
   id: number;
   username: string;
@@ -58,6 +65,7 @@ interface AppContextValue {
   bankBalance: number;
   totalLiquidCash: number;
   company: CompanySetting | null;
+  brand: BrandInfo;
   toast: { message: string; type: 'success' | 'error' } | null;
   showToast: (message: string, type?: 'success' | 'error') => void;
 }
@@ -74,6 +82,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [bankBalance, setBankBalance] = useState(0);
   const [totalLiquidCash, setTotalLiquidCash] = useState(0);
   const [company, setCompany] = useState<CompanySetting | null>(null);
+  const [brand, setBrand] = useState<BrandInfo>({
+    companyName: 'Isra Spices',
+    tagline: 'Wholesale & Retail Spice Merchants',
+    subTagline: 'Spice Billing & Accounting ERP',
+    address: 'Kerala, India',
+  });
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
@@ -83,13 +97,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }, 3500);
   }, []);
 
-  // Verify existing session on startup
+  // Fetch active brand identity & verify existing session on startup
   useEffect(() => {
+    apiGet<BrandInfo>('/api/brand')
+      .then(setBrand)
+      .catch(() => {});
     apiGet<{ user: AuthUser }>('/api/auth/me')
       .then((res) => setUser(res.user))
       .catch(() => setUser(null))
       .finally(() => setAuthLoading(false));
   }, []);
+
+  useEffect(() => {
+    const activeName = company?.companyName || brand.companyName;
+    if (activeName && typeof document !== 'undefined') {
+      document.title = `${activeName} — Billing, Inventory & Accounting`;
+    }
+  }, [company?.companyName, brand.companyName]);
 
   const loadGlobals = useCallback(async () => {
     if (!user) return;
@@ -198,6 +222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         bankBalance,
         totalLiquidCash,
         company,
+        brand,
         toast,
         showToast,
       }}

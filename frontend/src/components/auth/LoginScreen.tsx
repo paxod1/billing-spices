@@ -5,7 +5,7 @@ import { Leaf, Lock, User, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-reac
 import { useApp } from '@/context/AppContext';
 
 export function LoginScreen() {
-  const { login } = useApp();
+  const { login, brand } = useApp();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,7 +38,7 @@ export function LoginScreen() {
             <Leaf className="w-6 h-6 text-white" />
           </div>
           <div>
-            <h1 className="text-lg font-bold tracking-tight">Isra Spices</h1>
+            <h1 className="text-lg font-bold tracking-tight">{brand.companyName}</h1>
             <p className="text-xs text-white/85">
               Billing, Inventory &amp; Double-Entry Accounting • Admin Portal
             </p>

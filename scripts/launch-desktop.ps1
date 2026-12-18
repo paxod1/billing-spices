@@ -21,9 +21,14 @@ if (Test-Path -LiteralPath $LocalBrandFile) {
 }
 
 $BrandName   = [string]$ActiveBrand.companyName
+$BrandTag    = [string]$ActiveBrand.tagline
+$BrandSub    = [string]$ActiveBrand.subTagline
+$BrandAddr   = [string]$ActiveBrand.address
+$BrandEmail  = [string]$ActiveBrand.email
 $AppTitle    = [string]$ActiveBrand.shortcutName
 $DataDirName = [string]$ActiveBrand.dataDirName
 $DbFileName  = [string]$ActiveBrand.dbFileName
+$CookieName  = if ($ActiveBrand.cookieName) { [string]$ActiveBrand.cookieName } else { 'isra_session' }
 
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
 $DataDir    = Join-Path $DesktopDir $DataDirName
@@ -34,8 +39,8 @@ $LaunchLog  = Join-Path $DataDir 'launcher.log'
 $ApiLog     = Join-Path $DataDir 'api.log'
 $WebLog     = Join-Path $DataDir 'web.log'
 
-$ApiPort = 4500
-$WebPort = 3500
+$ApiPort = if ($ActiveBrand.apiPort) { [int]$ActiveBrand.apiPort } else { 4500 }
+$WebPort = if ($ActiveBrand.webPort) { [int]$ActiveBrand.webPort } else { 3500 }
 $AppUrl  = "http://localhost:$WebPort"
 $ApiUrl  = "http://localhost:$ApiPort"
 
@@ -194,24 +199,31 @@ try {
     Pop-Location
   }
 
-  # 3. Ensure Desktop SQLite DB exists & matches schema (never touch dev.db)
+  # 3. Ensure Desktop SQLite DB exists & matches schema (never touch other databases)
   $dbIsNew = (-not (Test-Path -LiteralPath $DbFile)) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)
-  $needDbSync = $dbIsNew -or ($state.schemaHash -ne $curSchemaHash)
+  $needPrismaGen = -not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules\.prisma\client\schema.prisma'))
+  $needDbSync = $dbIsNew -or ($state.schemaHash -ne $curSchemaHash) -or $needPrismaGen
 
   if ($needDbSync) {
     Write-LaunchLog "Syncing Desktop SQLite DB at $DbFile (isNew=$dbIsNew)..."
     $prevDbEnv = $env:DATABASE_URL
     $env:DATABASE_URL = $DbUrl
+    $env:BRAND_NAME = $BrandName
+    $env:BRAND_TAGLINE = $BrandTag
+    $env:BRAND_SUBTAGLINE = $BrandSub
+    $env:BRAND_ADDRESS = $BrandAddr
+    $env:BRAND_EMAIL = $BrandEmail
     Push-Location (Join-Path $RepoDir 'backend')
-    cmd /c "npx prisma db push --skip-generate" >> $LaunchLog 2>&1
-    if (-not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules\.prisma\client\index.js'))) {
+    if ($needPrismaGen) {
       cmd /c "npx prisma generate" >> $LaunchLog 2>&1
     }
+    cmd /c "npx prisma db push --skip-generate" >> $LaunchLog 2>&1
     if ($dbIsNew) {
       cmd /c "npx tsx prisma/seed.ts" >> $LaunchLog 2>&1
     }
     Pop-Location
     $env:DATABASE_URL = $prevDbEnv
+    Remove-Item Env:\BRAND_NAME, Env:\BRAND_TAGLINE, Env:\BRAND_SUBTAGLINE, Env:\BRAND_ADDRESS, Env:\BRAND_EMAIL -ErrorAction SilentlyContinue
   }
 
   @{
@@ -235,8 +247,8 @@ try {
   }
 
   if (-not $apiReady) {
-    Write-LaunchLog "Starting API on port $ApiPort for $BrandName..."
-    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"BRAND_NAME=$BrandName`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
+    Write-LaunchLog "Starting API on port $ApiPort for $BrandName ($DbFile)..."
+    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"SESSION_COOKIE_NAME=$CookieName`" && set `"BRAND_NAME=$BrandName`" && set `"BRAND_TAGLINE=$BrandTag`" && set `"BRAND_SUBTAGLINE=$BrandSub`" && set `"BRAND_ADDRESS=$BrandAddr`" && set `"BRAND_EMAIL=$BrandEmail`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
   }
 

@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Brand = 'isra',
   [string]$CompanyName = '',
   [string]$Address = '',
@@ -39,6 +39,9 @@ $BrandPayload = @{
   shortcutName = $ShortcutTitle
   dataDirName  = $DataDirName
   dbFileName   = $DbFileName
+  apiPort      = if ($Preset.apiPort) { [int]$Preset.apiPort } else { 4700 }
+  webPort      = if ($Preset.webPort) { [int]$Preset.webPort } else { 3700 }
+  cookieName   = if ($Preset.cookieName) { [string]$Preset.cookieName } else { ($ActiveCompany.ToLower() -replace '[^a-z0-9]+', '_') + '_session' }
 }
 
 $LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
@@ -120,11 +123,14 @@ if (!(Test-Path -LiteralPath $BackendEnv)) {
   ) | Set-Content -LiteralPath $BackendEnv -Encoding UTF8
 }
 
-$PrismaClientIndex = Join-Path $BackendDir 'node_modules\.prisma\client\index.js'
-if (!(Test-Path -LiteralPath $PrismaClientIndex)) {
+$PrismaSchemaCopy = Join-Path $BackendDir 'node_modules\.prisma\client\schema.prisma'
+if (!(Test-Path -LiteralPath $PrismaSchemaCopy)) {
   Push-Location $BackendDir
   try {
-    cmd /c "npx prisma generate" | Out-Null
+    cmd /c "npx prisma generate"
+    if ($LASTEXITCODE -ne 0) {
+      throw "prisma generate failed with exit code $LASTEXITCODE"
+    }
   } finally {
     Pop-Location
   }
@@ -133,7 +139,24 @@ if (!(Test-Path -LiteralPath $PrismaClientIndex)) {
 if (!(Test-Path -LiteralPath $DataDir)) {
   New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
 }
-if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)) {
+$needInitSeed = !(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)
+if (-not $needInitSeed) {
+  # Also ensure logins exist if an earlier interrupted run created an empty schema-only DB
+  try {
+    $prevDbCheck = $env:DATABASE_URL
+    $env:DATABASE_URL = $DbUrl
+    Push-Location $BackendDir
+    $userCountOut = (& npx tsx -e "import { PrismaClient } from '@prisma/client'; const p = new PrismaClient(); p.user.count().then(c => console.log('USER_COUNT:' + c)).finally(() => p.`$disconnect());" 2>$null | Out-String)
+    if ($userCountOut -match 'USER_COUNT:0') {
+      $needInitSeed = $true
+    }
+  } catch { } finally {
+    Pop-Location
+    $env:DATABASE_URL = $prevDbCheck
+  }
+}
+
+if ($needInitSeed) {
   $prevDbEnv = $env:DATABASE_URL
   $env:DATABASE_URL = $DbUrl
   $env:BRAND_NAME = $BrandPayload.companyName
@@ -146,7 +169,9 @@ if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Lengt
   Push-Location $BackendDir
   try {
     cmd /c "npx prisma db push --skip-generate" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "prisma db push failed with exit code $LASTEXITCODE" }
     cmd /c "npx tsx prisma/seed.ts" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "prisma seed failed with exit code $LASTEXITCODE" }
   } finally {
     Pop-Location
     $env:DATABASE_URL = $prevDbEnv

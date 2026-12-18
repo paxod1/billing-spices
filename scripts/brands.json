@@ -10,7 +10,10 @@
     "gstin": "32AAACI1234F1Z5",
     "shortcutName": "Isra Spices ERP",
     "dataDirName": "IsraSpices_SQL",
-    "dbFileName": "isra_spices.db"
+    "dbFileName": "isra_spices.db",
+    "apiPort": 4500,
+    "webPort": 3500,
+    "cookieName": "isra_session"
   },
   "trinty": {
     "key": "trinty",
@@ -23,6 +26,9 @@
     "gstin": "",
     "shortcutName": "Trinty Group ERP",
     "dataDirName": "TrintyGroup_SQL",
-    "dbFileName": "trinty_group.db"
+    "dbFileName": "trinty_group.db",
+    "apiPort": 4600,
+    "webPort": 3600,
+    "cookieName": "trinty_session"
   }
 }

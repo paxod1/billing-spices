@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
 const TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
-export const SESSION_COOKIE_NAME = 'isra_session';
+export const SESSION_COOKIE_NAME = process.env.SESSION_COOKIE_NAME || 'isra_session';
 
 function getSecret(): string {
   return process.env.AUTH_SECRET || 'isra-spices-idukki-local-auth-secret-2026';

@@ -9,6 +9,7 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "isra-spices-erp": "file:..",
     "lucide-react": "^0.468.0",
     "next": "14.2.21",
     "react": "^18.3.1",

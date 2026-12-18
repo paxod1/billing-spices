@@ -9,7 +9,16 @@ echo   Trinty Group ERP - Automatic Setup ^& Desktop Installer
 echo ============================================================
 echo.
 
+set "HAS_FULL_REPO=0"
 if exist "%SCRIPT_DIR%\package.json" (
+  if exist "%SCRIPT_DIR%\scripts\install-app.ps1" (
+    if exist "%SCRIPT_DIR%\backend\package.json" (
+      set "HAS_FULL_REPO=1"
+    )
+  )
+)
+
+if "%HAS_FULL_REPO%"=="1" (
   echo Installing from folder: "%SCRIPT_DIR%"
   echo ^(No Node.js needed beforehand - portable Node will install automatically if missing^)
   echo.

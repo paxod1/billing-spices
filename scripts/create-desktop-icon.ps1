@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Brand = 'isra',
   [string]$CompanyName = '',
   [string]$Address = '',
@@ -105,7 +105,27 @@ $bw.Write($pngBytes)
 $bw.Close()
 $fs.Close()
 
-# 2. Initialize separate Desktop SQLite DB folder + database with login accounts
+# 2. Ensure backend/.env & Prisma Client exist (for fresh ZIP installs), then init Desktop SQLite DB
+$BackendDir = Join-Path $RepoDir 'backend'
+$BackendEnv = Join-Path $BackendDir '.env'
+if (!(Test-Path -LiteralPath $BackendEnv)) {
+  @(
+    'DATABASE_URL="file:./dev.db"'
+    'PORT=4000'
+    'AUTH_SECRET="isra-spices-idukki-local-auth-secret-2026"'
+  ) | Set-Content -LiteralPath $BackendEnv -Encoding UTF8
+}
+
+$PrismaClientIndex = Join-Path $BackendDir 'node_modules\.prisma\client\index.js'
+if (!(Test-Path -LiteralPath $PrismaClientIndex)) {
+  Push-Location $BackendDir
+  try {
+    cmd /c "npx prisma generate" | Out-Null
+  } finally {
+    Pop-Location
+  }
+}
+
 if (!(Test-Path -LiteralPath $DataDir)) {
   New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
 }
@@ -119,10 +139,9 @@ if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Lengt
   $env:BRAND_PHONE = $BrandPayload.phone
   $env:BRAND_EMAIL = $BrandPayload.email
   $env:BRAND_GSTIN = $BrandPayload.gstin
-  Push-Location (Join-Path $RepoDir 'backend')
+  Push-Location $BackendDir
   try {
     cmd /c "npx prisma db push --skip-generate" | Out-Null
-    cmd /c "npx prisma generate" | Out-Null
     cmd /c "npx tsx prisma/seed.ts" | Out-Null
   } finally {
     Pop-Location

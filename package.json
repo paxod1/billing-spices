@@ -11,7 +11,8 @@
     "build": "npm --prefix backend run build && npm --prefix frontend run build",
     "start": "concurrently -n \"API,WEB\" -c \"green,cyan\" \"npm --prefix backend run start\" \"npm --prefix frontend run start\"",
     "desktop:icon": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-desktop-icon.ps1",
-    "setup:trinty": "npm run install:all && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-desktop-icon.ps1 -Brand trinty"
+    "setup:trinty": "npm run install:all && powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-desktop-icon.ps1 -Brand trinty",
+    "pack:trinty": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pack-customer-zip.ps1 -Brand trinty"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

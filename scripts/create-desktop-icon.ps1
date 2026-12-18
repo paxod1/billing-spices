@@ -1,4 +1,4 @@
-﻿param(
+param(
   [string]$Brand = 'isra',
   [string]$CompanyName = '',
   [string]$Address = '',

@@ -7,6 +7,10 @@ param(
 $ErrorActionPreference = 'Continue'
 
 $RepoDir    = Split-Path -Parent $PSScriptRoot
+$NodeDir    = Join-Path $RepoDir 'runtime\node'
+if (Test-Path -LiteralPath (Join-Path $NodeDir 'node.exe')) {
+  $env:PATH = "$NodeDir;$env:PATH"
+}
 $BrandsFile = Join-Path $PSScriptRoot 'brands.json'
 $LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
 
@@ -108,9 +112,12 @@ try {
     } catch { }
   }
 
-  # 1. Auto-pull latest repo changes when clean & non-interactive
+  # 1. Auto-pull latest repo changes (via Git if cloned, OR GitHub ZIP if installed from ZIP)
+  #    Never touches Desktop\*\*.db, brand.local.json, or runtime!
   $codeUpdated = $false
-  if (-not $NoPull -and (Test-Path -LiteralPath (Join-Path $RepoDir '.git'))) {
+  $currentHead = ''
+
+  if (-not $NoPull -and (Test-Path -LiteralPath (Join-Path $RepoDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
     try {
       $env:GIT_TERMINAL_PROMPT = '0'
       $dirty = & git -C $RepoDir status --porcelain 2>$null
@@ -120,16 +127,51 @@ try {
         $afterHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim()
         if ($beforeHead -and $afterHead -and ($beforeHead -ne $afterHead)) {
           $codeUpdated = $true
-          Write-LaunchLog "Pulled updates: $beforeHead -> $afterHead"
+          Write-LaunchLog "Pulled git updates: $beforeHead -> $afterHead"
         }
       }
+      $currentHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim()
     } catch {
       Write-LaunchLog "Git sync skipped: $($_.Exception.Message)"
     }
+  } elseif (-not $NoPull) {
+    try {
+      [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+      $apiCommit = Invoke-RestMethod -Uri 'https://api.github.com/repos/paxod1/billing-spices/commits/main' -TimeoutSec 4 -Headers @{ 'User-Agent' = 'SpiceERP-Updater' }
+      $remoteSha = [string]$apiCommit.sha
+      if ($remoteSha -and $state.commit -and ($remoteSha -ne $state.commit)) {
+        Write-LaunchLog "New GitHub update found ($($state.commit) -> $remoteSha). Downloading safely..."
+        Show-ToastBalloon $AppTitle 'Updating software cleanly (data preserved)...'
+        Stop-PortListener -Port $ApiPort
+        Stop-PortListener -Port $WebPort
+
+        $tempZip = Join-Path $env:TEMP 'spice-erp-update.zip'
+        $tempEx  = Join-Path $env:TEMP ('spice-ex-' + [Guid]::NewGuid().ToString('N'))
+        try {
+          Invoke-WebRequest -Uri 'https://github.com/paxod1/billing-spices/archive/refs/heads/main.zip' -OutFile $tempZip -UseBasicParsing -TimeoutSec 30
+          Expand-Archive -Path $tempZip -DestinationPath $tempEx -Force
+          $srcDir = (Get-ChildItem -LiteralPath $tempEx -Directory | Select-Object -First 1).FullName
+          & robocopy $srcDir $RepoDir /E /XD node_modules .next .next-desktop .git runtime dist-zip /XF *.db *.db-journal *.db.bak .env brand.local.json *.tsbuildinfo *.log | Out-Null
+          if ($LASTEXITCODE -le 7) {
+            $codeUpdated = $true
+            $currentHead = $remoteSha
+            Write-LaunchLog "Updated files to commit $remoteSha successfully."
+          }
+        } finally {
+          Remove-Item -Force -LiteralPath $tempZip -ErrorAction SilentlyContinue
+          Remove-Item -Recurse -Force -LiteralPath $tempEx -ErrorAction SilentlyContinue
+        }
+      } elseif ($remoteSha) {
+        $currentHead = $remoteSha
+      }
+    } catch {
+      Write-LaunchLog "Online update check skipped: $($_.Exception.Message)"
+    }
   }
 
-  $currentHead = ''
-  try { $currentHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim() } catch { }
+  if (-not $currentHead -and $state.commit) {
+    $currentHead = $state.commit
+  }
   if ($state.commit -and $currentHead -and ($state.commit -ne $currentHead)) {
     $codeUpdated = $true
   }

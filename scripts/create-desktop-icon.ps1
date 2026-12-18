@@ -10,6 +10,10 @@
 $ErrorActionPreference = 'Stop'
 
 $RepoDir    = Split-Path -Parent $PSScriptRoot
+$NodeDir    = Join-Path $RepoDir 'runtime\node'
+if (Test-Path -LiteralPath (Join-Path $NodeDir 'node.exe')) {
+  $env:PATH = "$NodeDir;$env:PATH"
+}
 $BrandsFile = Join-Path $PSScriptRoot 'brands.json'
 $BrandsJson = Get-Content -LiteralPath $BrandsFile -Raw | ConvertFrom-Json
 $Preset     = $BrandsJson.$Brand
@@ -152,7 +156,15 @@ if (!(Test-Path -LiteralPath $DbFile) -or ((Get-Item -LiteralPath $DbFile).Lengt
 
 # Save initial launcher state so double-clicking Desktop icon launches immediately
 $curHead = ''
-try { $curHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim() } catch { }
+if ((Test-Path -LiteralPath (Join-Path $RepoDir '.git')) -and (Get-Command git -ErrorAction SilentlyContinue)) {
+  try { $curHead = (& git -C $RepoDir rev-parse HEAD 2>$null | Out-String).Trim() } catch { }
+} else {
+  try {
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $apiCommit = Invoke-RestMethod -Uri 'https://api.github.com/repos/paxod1/billing-spices/commits/main' -TimeoutSec 4 -Headers @{ 'User-Agent' = 'SpiceERP-Setup' }
+    if ($apiCommit.sha) { $curHead = [string]$apiCommit.sha }
+  } catch { }
+}
 $curPkgHash = (Get-FileHash (Join-Path $RepoDir 'package.json') -Algorithm SHA256).Hash + ':' +
               (Get-FileHash (Join-Path $RepoDir 'backend\package.json') -Algorithm SHA256).Hash + ':' +
               (Get-FileHash (Join-Path $RepoDir 'frontend\package.json') -Algorithm SHA256).Hash

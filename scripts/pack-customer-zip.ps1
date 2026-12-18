@@ -23,7 +23,7 @@ try {
   # Use robocopy to copy clean source without node_modules, .next, .git, dist-zip, or local DBs
   $rcArgs = @(
     $RepoDir, $StageRoot, '/E',
-    '/XD', 'node_modules', '.next', '.next-desktop', '.git', 'dist-zip', 'dist',
+    '/XD', 'node_modules', '.next', '.next-desktop', '.git', 'dist-zip', 'dist', 'runtime',
     '/XF', '*.db', '*.db-journal', '*.db.bak', '.env', 'brand.local.json', '*.tsbuildinfo', '*.log'
   )
   & robocopy @rcArgs | Out-Null

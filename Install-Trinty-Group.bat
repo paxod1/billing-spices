@@ -1,43 +1,48 @@
 @echo off
 title Trinty Group ERP - Installer
-cd /d "%~dp0"
+setlocal enabledelayedexpansion
+set "SCRIPT_DIR=%~dp0"
+if "%SCRIPT_DIR:~-1%"=="\" set "SCRIPT_DIR=%SCRIPT_DIR:~0,-1%"
 
 echo ============================================================
-echo   Trinty Group ERP - Spice Billing ^& Accounting Setup
+echo   Trinty Group ERP - Automatic Setup ^& Desktop Installer
 echo ============================================================
 echo.
 
-where node >nul 2>nul
-if %errorlevel% neq 0 (
-  echo [ERROR] Node.js is not installed on this laptop.
-  echo Please download and install Node.js LTS from https://nodejs.org
-  echo Then run Install-Trinty-Group.bat again.
+if exist "%SCRIPT_DIR%\package.json" (
+  echo Installing from folder: "%SCRIPT_DIR%"
+  echo ^(No Node.js needed beforehand - portable Node will install automatically if missing^)
   echo.
-  pause
-  exit /b 1
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%\scripts\install-app.ps1" -Brand trinty
+  if !errorlevel! neq 0 goto :fail
+  goto :success
 )
 
-echo Node.js detected:
-node -v
+echo [INFO] Setup file was opened outside the extracted project folder.
+echo Downloading Trinty Group ERP cleanly into "%LOCALAPPDATA%\Programs\TrintyGroup-ERP"...
 echo.
-echo Installing packages and setting up Trinty Group Desktop Icon ^& Database...
-echo This may take 1-2 minutes on first install. Please wait...
-echo.
+set "TARGET_DIR=%LOCALAPPDATA%\Programs\TrintyGroup-ERP"
+powershell -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$ErrorActionPreference='Stop'; [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; $t='%TARGET_DIR%'; if(!(Test-Path $t)){New-Item -ItemType Directory -Path $t -Force|Out-Null}; $z=Join-Path $env:TEMP 'trinty-main.zip'; $x=Join-Path $env:TEMP ('trinty-ex-'+[Guid]::NewGuid().ToString('N')); try { Invoke-WebRequest 'https://github.com/paxod1/billing-spices/archive/refs/heads/main.zip' -OutFile $z -UseBasicParsing; Expand-Archive $z $x -Force; $src=(Get-ChildItem $x -Directory|Select-Object -First 1).FullName; robocopy $src $t /E /XD node_modules .next .next-desktop runtime /XF *.db *.db-journal *.db.bak brand.local.json .env | Out-Null; if($LASTEXITCODE -gt 7){throw 'Copy failed'} } finally { Remove-Item $z -Force -EA SilentlyContinue; Remove-Item $x -Recurse -Force -EA SilentlyContinue }"
+if !errorlevel! neq 0 goto :fail
 
-call npm run setup:trinty
-if %errorlevel% neq 0 (
-  echo.
-  echo [ERROR] Setup failed. Make sure internet is connected for npm install.
-  pause
-  exit /b 1
-)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%TARGET_DIR%\scripts\install-app.ps1" -Brand trinty
+if !errorlevel! neq 0 goto :fail
 
+:success
 echo.
 echo ============================================================
-echo   SUCCESS! Trinty Group ERP is ready.
+echo   SUCCESS! Trinty Group ERP is installed.
 echo   - Desktop Icon: "Trinty Group ERP" on your Desktop
-echo   - Database Folder: Desktop\TrintyGroup_SQL\trinty_group.db
-echo   - Default Login: admin / admin123  (or superadmin / superadmin123)
+echo   - Database: Desktop\TrintyGroup_SQL\trinty_group.db
+echo   - Login: admin / admin123  (or superadmin / superadmin123)
 echo ============================================================
 echo.
 pause
+exit /b 0
+
+:fail
+echo.
+echo [ERROR] Installation failed. Please check internet connection and try again.
+pause
+exit /b 1

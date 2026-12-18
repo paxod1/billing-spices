@@ -253,8 +253,8 @@ try {
   }
 
   if (-not $webReady) {
-    Write-LaunchLog "Starting Frontend on port $WebPort..."
-    $webCmd = "set `"API_URL=$ApiUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
+    Write-LaunchLog "Starting Frontend on port $WebPort ($BrandName)..."
+    $webCmd = "set `"API_URL=$ApiUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && set `"NEXT_PUBLIC_BRAND_NAME=$BrandName`" && set `"NEXT_PUBLIC_BRAND_TAGLINE=$BrandTag`" && set `"NEXT_PUBLIC_BRAND_SUBTAGLINE=$BrandSub`" && set `"NEXT_PUBLIC_BRAND_ADDRESS=$BrandAddr`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
     Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
   }
 

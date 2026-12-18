@@ -83,10 +83,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [totalLiquidCash, setTotalLiquidCash] = useState(0);
   const [company, setCompany] = useState<CompanySetting | null>(null);
   const [brand, setBrand] = useState<BrandInfo>({
-    companyName: 'Isra Spices',
-    tagline: 'Wholesale & Retail Spice Merchants',
-    subTagline: 'Spice Billing & Accounting ERP',
-    address: 'Kerala, India',
+    companyName: process.env.NEXT_PUBLIC_BRAND_NAME || 'Isra Spices',
+    tagline: process.env.NEXT_PUBLIC_BRAND_TAGLINE || 'Wholesale & Retail Spice Merchants',
+    subTagline: process.env.NEXT_PUBLIC_BRAND_SUBTAGLINE || 'Spice Billing & Accounting ERP',
+    address: process.env.NEXT_PUBLIC_BRAND_ADDRESS || 'Kerala, India',
   });
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 

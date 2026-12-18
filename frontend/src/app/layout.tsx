@@ -3,10 +3,13 @@ import './globals.css';
 import { AppProvider } from '@/context/AppContext';
 import { AppShell } from '@/components/layout/AppShell';
 
-export const metadata: Metadata = {
-  title: 'Isra Spices — Billing, Inventory & Double-Entry Accounting',
-  description: 'Wholesale & Retail Spice Trading ERP for Isra Spices, Idukki, Kerala',
-};
+export function generateMetadata(): Metadata {
+  const brandName = process.env.NEXT_PUBLIC_BRAND_NAME || 'Isra Spices';
+  return {
+    title: `${brandName} — Billing, Inventory & Double-Entry Accounting`,
+    description: `Wholesale & Retail Spice Trading ERP for ${brandName}`,
+  };
+}
 
 export default function RootLayout({
   children,

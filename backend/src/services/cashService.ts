@@ -62,26 +62,10 @@ export async function addOrAdjustCash(userId: number, input: CashAdjustmentInput
 }
 
 export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?: string) {
-  const [cashAccounts, partyControlAccounts, customerAdvAgg, supplierAdvAgg] = await Promise.all([
-    prisma.account.findMany({
-      where: { userId, code: { in: [ACCOUNT_CODES.CASH_IN_HAND, ACCOUNT_CODES.BANK_UPI] } },
-      orderBy: { code: 'asc' },
-    }),
-    prisma.account.findMany({
-      where: {
-        userId,
-        code: { in: [ACCOUNT_CODES.ACCOUNTS_RECEIVABLE, ACCOUNT_CODES.ACCOUNTS_PAYABLE] },
-      },
-    }),
-    prisma.customer.aggregate({
-      where: { userId },
-      _sum: { advanceBalance: true },
-    }),
-    prisma.supplier.aggregate({
-      where: { userId },
-      _sum: { advanceBalance: true },
-    }),
-  ]);
+  const cashAccounts = await prisma.account.findMany({
+    where: { userId, code: { in: [ACCOUNT_CODES.CASH_IN_HAND, ACCOUNT_CODES.BANK_UPI] } },
+    orderBy: { code: 'asc' },
+  });
 
   const targetCodes = accountCodeFilter
     ? [accountCodeFilter]
@@ -123,35 +107,13 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
     };
   });
 
-  const cashInHand = round2(
-    cashAccounts.find((a) => a.code === ACCOUNT_CODES.CASH_IN_HAND)?.balance ?? 0
-  );
-  const bankBalance = round2(
-    cashAccounts.find((a) => a.code === ACCOUNT_CODES.BANK_UPI)?.balance ?? 0
-  );
-  const totalLiquidCash = round2(cashInHand + bankBalance);
-
-  const salesDue = round2(
-    partyControlAccounts.find((a) => a.code === ACCOUNT_CODES.ACCOUNTS_RECEIVABLE)?.balance ?? 0
-  );
-  const purchaseDue = round2(
-    partyControlAccounts.find((a) => a.code === ACCOUNT_CODES.ACCOUNTS_PAYABLE)?.balance ?? 0
-  );
-  const salesAdvance = round2(customerAdvAgg._sum.advanceBalance ?? 0);
-  const purchaseAdvance = round2(supplierAdvAgg._sum.advanceBalance ?? 0);
-  const totalCapitalAmount = round2(
-    cashInHand + bankBalance + salesDue - purchaseDue + salesAdvance - purchaseAdvance
-  );
+  const cashInHand = cashAccounts.find((a) => a.code === ACCOUNT_CODES.CASH_IN_HAND)?.balance ?? 0;
+  const bankBalance = cashAccounts.find((a) => a.code === ACCOUNT_CODES.BANK_UPI)?.balance ?? 0;
 
   return {
-    cashInHand,
-    bankBalance,
-    totalLiquidCash,
-    salesDue,
-    purchaseDue,
-    salesAdvance,
-    purchaseAdvance,
-    totalCapitalAmount,
+    cashInHand: round2(cashInHand),
+    bankBalance: round2(bankBalance),
+    totalLiquidCash: round2(cashInHand + bankBalance),
     accounts: cashAccounts,
     ledger: ledger.reverse(),
   };

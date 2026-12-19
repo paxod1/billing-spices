@@ -275,11 +275,16 @@ try {
 
   # 3. Ensure Desktop SQLite DB exists & matches schema (never touch other databases)
   $dbIsNew = (-not (Test-Path -LiteralPath $DbFile)) -or ((Get-Item -LiteralPath $DbFile).Length -eq 0)
-  $needPrismaGen = -not (Test-Path -LiteralPath (Join-Path $RepoDir 'backend\node_modules\.prisma\client\schema.prisma'))
+  $curClientSchemaHash = Get-FileHashSafe (Join-Path $RepoDir 'backend\node_modules\.prisma\client\schema.prisma')
+  $needPrismaGen = (-not $curClientSchemaHash) -or ($curClientSchemaHash -ne $curSchemaHash)
   $needDbSync = $dbIsNew -or ($state.schemaHash -ne $curSchemaHash) -or $needPrismaGen
 
   if ($needDbSync) {
-    Write-LaunchLog "Syncing Desktop SQLite DB at $DbFile (isNew=$dbIsNew)..."
+    Write-LaunchLog "Syncing Desktop SQLite DB at $DbFile (isNew=$dbIsNew, gen=$needPrismaGen)..."
+    if ($needPrismaGen) {
+      Stop-DesktopService -Port $ApiPort -PidFile $ApiPidFile
+      $codeUpdated = $true
+    }
     $prevDbEnv = $env:DATABASE_URL
     $env:DATABASE_URL = $DbUrl
     $env:BRAND_NAME = $BrandName

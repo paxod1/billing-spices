@@ -48,6 +48,9 @@ $LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
 if ($Brand -ne 'isra' -or $CompanyName) {
   $BrandPayload | ConvertTo-Json | Set-Content -LiteralPath $LocalBrandFile -Encoding UTF8
   Write-Output "Configured local brand override: $LocalBrandFile ($ActiveCompany)"
+} elseif (Test-Path -LiteralPath $LocalBrandFile) {
+  Remove-Item -Force -LiteralPath $LocalBrandFile
+  Write-Output "Removed stale brand override; using default brand: $ActiveCompany"
 }
 
 $DesktopDir = [Environment]::GetFolderPath('Desktop')
@@ -205,7 +208,8 @@ $shortcutPath = Join-Path $DesktopDir "$ShortcutTitle.lnk"
 $wsh = New-Object -ComObject WScript.Shell
 $sc = $wsh.CreateShortcut($shortcutPath)
 $sc.TargetPath = 'powershell.exe'
-$sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$LauncherPs`""
+$brandArg = if ($CompanyName) { '' } else { " -Brand $Brand" }
+$sc.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$LauncherPs`"$brandArg"
 $sc.WorkingDirectory = $RepoDir
 $sc.IconLocation = "$IconPath,0"
 $sc.Description = "Launch $ShortcutTitle Desktop App (with Desktop SQLite DB)"

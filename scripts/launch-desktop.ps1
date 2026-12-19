@@ -1,4 +1,5 @@
 param(
+  [string]$Brand = '',
   [switch]$NoPull,
   [switch]$ForceRestart,
   [switch]$NoBrowser
@@ -14,7 +15,13 @@ if (Test-Path -LiteralPath (Join-Path $NodeDir 'node.exe')) {
 $BrandsFile = Join-Path $PSScriptRoot 'brands.json'
 $LocalBrandFile = Join-Path $RepoDir 'brand.local.json'
 
-if (Test-Path -LiteralPath $LocalBrandFile) {
+if ($Brand) {
+  $allBrands = Get-Content -LiteralPath $BrandsFile -Raw | ConvertFrom-Json
+  $ActiveBrand = $allBrands.$Brand
+  if (-not $ActiveBrand) {
+    $ActiveBrand = $allBrands.isra
+  }
+} elseif (Test-Path -LiteralPath $LocalBrandFile) {
   $ActiveBrand = Get-Content -LiteralPath $LocalBrandFile -Raw | ConvertFrom-Json
 } else {
   $ActiveBrand = (Get-Content -LiteralPath $BrandsFile -Raw | ConvertFrom-Json).isra

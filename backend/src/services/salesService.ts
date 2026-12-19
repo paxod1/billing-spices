@@ -9,6 +9,7 @@ import {
   postJournalEntry,
   recomputeProductAvgCostFromLots,
   round2,
+  upsertJournalEntryByRef,
 } from '../utils/accounting';
 
 export interface SalesLotAllocationInput {
@@ -42,7 +43,11 @@ async function applySalesInvoiceInTx(
   tx: Prisma.TransactionClient,
   userId: number,
   input: CreateSalesInvoiceInput,
-  existing?: { id: number; invoiceNumber: string }
+  existing?: {
+    id: number;
+    invoiceNumber: string;
+    firstPayment?: { id: number; receiptNumber: string } | null;
+  }
 ) {
   const customer = await tx.customer.findFirst({ where: { id: input.customerId, userId } });
   if (!customer) throw new Error('Selected customer does not exist.');
@@ -362,11 +367,11 @@ async function applySalesInvoiceInTx(
       : []),
   ];
 
-  await postJournalEntry(tx, userId, {
+  await upsertJournalEntryByRef(tx, userId, {
     date: input.invoiceDate,
     referenceType: 'SALE',
     referenceId: invoiceNumber,
-    description: `${existing ? 'Updated ' : ''}Sales Invoice ${invoiceNumber} to ${customer.name}`,
+    description: `Sales Invoice ${invoiceNumber} to ${customer.name}`,
     lines: journalLines,
   });
 
@@ -392,7 +397,7 @@ async function applySalesInvoiceInTx(
       },
     });
 
-    await postJournalEntry(tx, userId, {
+    await upsertJournalEntryByRef(tx, userId, {
       date: input.invoiceDate,
       referenceType: 'ADVANCE_APPLIED',
       referenceId: invoiceNumber,
@@ -410,34 +415,55 @@ async function applySalesInvoiceInTx(
         },
       ],
     });
+  } else if (existing) {
+    await deleteJournalEntriesByRefs(tx, userId, [
+      { referenceType: 'ADVANCE_APPLIED', referenceId: invoiceNumber },
+    ]);
   }
 
+  const reusedPayment = existing?.firstPayment || null;
   if (actualReceivedNow > 0 && cashAccount) {
-    const receiptNumber = await generateNextNumber(
-      tx,
-      userId,
-      'RCP',
-      'salesPayment',
-      'receiptNumber'
-    );
     const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
+    let receiptNumber: string;
 
-    await tx.salesPayment.create({
-      data: {
+    if (reusedPayment) {
+      receiptNumber = reusedPayment.receiptNumber;
+      await tx.salesPayment.update({
+        where: { id: reusedPayment.id },
+        data: {
+          customerId: customer.id,
+          accountId: cashAccount.id,
+          paymentDate: input.invoiceDate,
+          amount: actualReceivedNow,
+          paymentMode,
+          notes: input.paymentNotes?.trim() || `Collected at sale ${invoiceNumber}`,
+        },
+      });
+    } else {
+      receiptNumber = await generateNextNumber(
+        tx,
         userId,
-        receiptNumber,
-        customerId: customer.id,
-        salesInvoiceId: invoice.id,
-        accountId: cashAccount.id,
-        paymentDate: input.invoiceDate,
-        amount: actualReceivedNow,
-        isAdvance: false,
-        paymentMode,
-        notes: input.paymentNotes?.trim() || `Collected at sale ${invoiceNumber}`,
-      },
-    });
+        'RCP',
+        'salesPayment',
+        'receiptNumber'
+      );
+      await tx.salesPayment.create({
+        data: {
+          userId,
+          receiptNumber,
+          customerId: customer.id,
+          salesInvoiceId: invoice.id,
+          accountId: cashAccount.id,
+          paymentDate: input.invoiceDate,
+          amount: actualReceivedNow,
+          isAdvance: false,
+          paymentMode,
+          notes: input.paymentNotes?.trim() || `Collected at sale ${invoiceNumber}`,
+        },
+      });
+    }
 
-    await postJournalEntry(tx, userId, {
+    await upsertJournalEntryByRef(tx, userId, {
       date: input.invoiceDate,
       referenceType: 'SALES_PAYMENT',
       referenceId: receiptNumber,
@@ -455,6 +481,25 @@ async function applySalesInvoiceInTx(
         },
       ],
     });
+  } else if (reusedPayment) {
+    await deleteJournalEntriesByRefs(tx, userId, [
+      { referenceType: 'SALES_PAYMENT', referenceId: reusedPayment.receiptNumber },
+    ]);
+    await tx.salesPayment.delete({ where: { id: reusedPayment.id } });
+  }
+
+  // Ensure no liquid cash/bank account went negative after updating/removing receipts
+  if (existing) {
+    const liquidAccounts = await tx.account.findMany({
+      where: { userId, code: { in: [ACCOUNT_CODES.CASH_IN_HAND, ACCOUNT_CODES.BANK_UPI] } },
+    });
+    for (const acc of liquidAccounts) {
+      if (acc.balance < -0.005) {
+        throw new Error(
+          `Cannot modify ${invoiceNumber}: ${acc.name} balance cannot become negative after adjusting receipts.`
+        );
+      }
+    }
   }
 
   return invoice;
@@ -463,7 +508,8 @@ async function applySalesInvoiceInTx(
 async function reverseSalesInvoiceImpact(
   tx: Prisma.TransactionClient,
   userId: number,
-  invoiceId: number
+  invoiceId: number,
+  keepJournalsForEdit = false
 ) {
   const existing = await tx.salesInvoice.findFirst({
     where: { id: invoiceId, userId },
@@ -487,22 +533,24 @@ async function reverseSalesInvoiceImpact(
 
   assertWithin24Hours(existing.createdAt, `Sales Invoice ${existing.invoiceNumber}`);
 
-  // Verify liquid cash/bank accounts have sufficient funds to reverse any linked receipts
-  const accountRequired = new Map<number, { name: string; balance: number; needed: number }>();
-  for (const pay of existing.payments) {
-    const prev = accountRequired.get(pay.accountId) || {
-      name: pay.account.name,
-      balance: pay.account.balance,
-      needed: 0,
-    };
-    prev.needed = round2(prev.needed + pay.amount);
-    accountRequired.set(pay.accountId, prev);
-  }
-  for (const entry of accountRequired.values()) {
-    if (entry.balance + 0.005 < entry.needed) {
-      throw new Error(
-        `Cannot reverse ${existing.invoiceNumber}: insufficient balance in ${entry.name} (Available: ₹${round2(entry.balance).toLocaleString('en-IN')}, Reversal needed: ₹${entry.needed.toLocaleString('en-IN')}).`
-      );
+  if (!keepJournalsForEdit) {
+    // Verify liquid cash/bank accounts have sufficient funds to reverse any linked receipts
+    const accountRequired = new Map<number, { name: string; balance: number; needed: number }>();
+    for (const pay of existing.payments) {
+      const prev = accountRequired.get(pay.accountId) || {
+        name: pay.account.name,
+        balance: pay.account.balance,
+        needed: 0,
+      };
+      prev.needed = round2(prev.needed + pay.amount);
+      accountRequired.set(pay.accountId, prev);
+    }
+    for (const entry of accountRequired.values()) {
+      if (entry.balance + 0.005 < entry.needed) {
+        throw new Error(
+          `Cannot reverse ${existing.invoiceNumber}: insufficient balance in ${entry.name} (Available: ₹${round2(entry.balance).toLocaleString('en-IN')}, Reversal needed: ₹${entry.needed.toLocaleString('en-IN')}).`
+        );
+      }
     }
   }
 
@@ -550,30 +598,36 @@ async function reverseSalesInvoiceImpact(
     });
   }
 
-  const journalRefs: Array<{ referenceType: string; referenceId: string }> = [
-    {
-      referenceType: 'SALE',
-      referenceId: existing.invoiceNumber,
-    },
-  ];
-  if (existing.advanceApplied > 0) {
-    journalRefs.push({
-      referenceType: 'ADVANCE_APPLIED',
-      referenceId: existing.invoiceNumber,
-    });
-  }
-  for (const pay of existing.payments) {
-    journalRefs.push({
-      referenceType: 'SALES_PAYMENT',
-      referenceId: pay.receiptNumber,
-    });
-  }
+  if (!keepJournalsForEdit) {
+    const journalRefs: Array<{ referenceType: string; referenceId: string }> = [
+      { referenceType: 'SALE', referenceId: existing.invoiceNumber },
+    ];
+    if (existing.advanceApplied > 0) {
+      journalRefs.push({ referenceType: 'ADVANCE_APPLIED', referenceId: existing.invoiceNumber });
+    }
+    for (const pay of existing.payments) {
+      journalRefs.push({ referenceType: 'SALES_PAYMENT', referenceId: pay.receiptNumber });
+    }
 
-  await deleteJournalEntriesByRefs(tx, userId, journalRefs);
+    await deleteJournalEntriesByRefs(tx, userId, journalRefs);
 
-  if (existing.payments.length > 0) {
+    if (existing.payments.length > 0) {
+      await tx.salesPayment.deleteMany({
+        where: { salesInvoiceId: existing.id, userId },
+      });
+    }
+  } else if (existing.payments.length > 1) {
+    const extraPayments = existing.payments.slice(1);
+    await deleteJournalEntriesByRefs(
+      tx,
+      userId,
+      extraPayments.map((p) => ({
+        referenceType: 'SALES_PAYMENT',
+        referenceId: p.receiptNumber,
+      }))
+    );
     await tx.salesPayment.deleteMany({
-      where: { salesInvoiceId: existing.id, userId },
+      where: { id: { in: extraPayments.map((p) => p.id) }, userId },
     });
   }
 
@@ -600,17 +654,21 @@ export async function updateSalesInvoice(
   }
 
   return prisma.$transaction(async (tx) => {
-    const existing = await reverseSalesInvoiceImpact(tx, userId, invoiceId);
+    const existing = await reverseSalesInvoiceImpact(tx, userId, invoiceId, true);
+    const firstPayment = existing.payments[0]
+      ? { id: existing.payments[0].id, receiptNumber: existing.payments[0].receiptNumber }
+      : null;
     return applySalesInvoiceInTx(tx, userId, input, {
       id: existing.id,
       invoiceNumber: existing.invoiceNumber,
+      firstPayment,
     });
   });
 }
 
 export async function deleteSalesInvoice(userId: number, invoiceId: number) {
   return prisma.$transaction(async (tx) => {
-    const existing = await reverseSalesInvoiceImpact(tx, userId, invoiceId);
+    const existing = await reverseSalesInvoiceImpact(tx, userId, invoiceId, false);
     await tx.salesInvoice.delete({ where: { id: existing.id } });
     return {
       deleted: true,

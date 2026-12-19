@@ -149,10 +149,10 @@ export interface PostJournalInput {
   lines: JournalLineInput[];
 }
 
-export async function postJournalEntry(
+async function prepareJournalLines(
   tx: Prisma.TransactionClient,
   userId: number,
-  input: PostJournalInput
+  lines: JournalLineInput[]
 ) {
   const preparedLines: Array<{
     accountId: number;
@@ -162,7 +162,7 @@ export async function postJournalEntry(
     narration?: string;
   }> = [];
 
-  for (const line of input.lines) {
+  for (const line of lines) {
     const debit = round2(line.debit ?? 0);
     const credit = round2(line.credit ?? 0);
     if (debit === 0 && credit === 0) continue;
@@ -204,6 +204,20 @@ export async function postJournalEntry(
     );
   }
 
+  return { preparedLines, totalDebit, totalCredit };
+}
+
+export async function postJournalEntry(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  input: PostJournalInput
+) {
+  const { preparedLines, totalDebit, totalCredit } = await prepareJournalLines(
+    tx,
+    userId,
+    input.lines
+  );
+
   const voucherNumber = await generateNextNumber(tx, userId, 'JV', 'journalEntry', 'voucherNumber');
 
   const entry = await tx.journalEntry.create({
@@ -243,6 +257,80 @@ export async function postJournalEntry(
   }
 
   return entry;
+}
+
+export async function upsertJournalEntryByRef(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  input: PostJournalInput
+) {
+  const existing = input.referenceId
+    ? await tx.journalEntry.findFirst({
+        where: {
+          userId,
+          referenceType: input.referenceType,
+          referenceId: input.referenceId,
+        },
+        include: {
+          lines: { include: { account: true } },
+        },
+        orderBy: { id: 'asc' },
+      })
+    : null;
+
+  if (!existing) {
+    return postJournalEntry(tx, userId, input);
+  }
+
+  const { preparedLines, totalDebit, totalCredit } = await prepareJournalLines(
+    tx,
+    userId,
+    input.lines
+  );
+
+  // Revert previous lines' balance effect before applying updated lines
+  for (const oldLine of existing.lines) {
+    const oldDelta =
+      oldLine.account.normalBalance === 'DEBIT'
+        ? round2(oldLine.debit - oldLine.credit)
+        : round2(oldLine.credit - oldLine.debit);
+    await tx.account.update({
+      where: { id: oldLine.accountId },
+      data: { balance: { decrement: oldDelta } },
+    });
+  }
+
+  const updated = await tx.journalEntry.update({
+    where: { id: existing.id },
+    data: {
+      date: input.date,
+      description: input.description,
+      totalDebit,
+      totalCredit,
+      lines: {
+        deleteMany: {},
+        create: preparedLines.map((l) => ({
+          accountId: l.accountId,
+          debit: l.debit,
+          credit: l.credit,
+          narration: l.narration,
+        })),
+      },
+    },
+    include: {
+      lines: { include: { account: true } },
+    },
+  });
+
+  for (const l of preparedLines) {
+    const delta = l.normalBalance === 'DEBIT' ? round2(l.debit - l.credit) : round2(l.credit - l.debit);
+    await tx.account.update({
+      where: { id: l.accountId },
+      data: { balance: { increment: delta } },
+    });
+  }
+
+  return updated;
 }
 
 export const INVOICE_MODIFY_WINDOW_MS = 24 * 60 * 60 * 1000;

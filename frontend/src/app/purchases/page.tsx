@@ -529,8 +529,8 @@ export default function PurchasesPage() {
                   </li>
                 )}
                 <li>
-                  <strong>Accounting Ledger:</strong> Reversal journal vouchers posted for Accounts
-                  Payable, Inventory Asset, GST & Payments
+                  <strong>Accounting Ledger:</strong> Dependent journal entries &amp; linked payment
+                  vouchers deleted, and ledger account balances reversed
                 </li>
               </ul>
             </div>

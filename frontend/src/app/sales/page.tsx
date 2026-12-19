@@ -525,8 +525,8 @@ export default function SalesPage() {
                   </li>
                 )}
                 <li>
-                  <strong>Accounting Ledger:</strong> Reversal journal vouchers posted for Sales
-                  Revenue, COGS, Inventory, GST, Receivable & Receipts
+                  <strong>Accounting Ledger:</strong> Dependent journal entries &amp; linked receipt
+                  vouchers deleted, and ledger account balances reversed
                 </li>
               </ul>
             </div>

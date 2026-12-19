@@ -4,9 +4,9 @@ import {
   ACCOUNT_CODES,
   assertWithin24Hours,
   convertToKg,
+  deleteJournalEntriesByRefs,
   generateNextNumber,
   postJournalEntry,
-  postJournalReversalsByRefs,
   recomputeProductAvgCostFromLots,
   round2,
 } from '../utils/accounting';
@@ -341,8 +341,7 @@ async function applyPurchaseInvoiceInTx(
 async function reversePurchaseInvoiceImpact(
   tx: Prisma.TransactionClient,
   userId: number,
-  invoiceId: number,
-  actionLabel: string
+  invoiceId: number
 ) {
   const existing = await tx.purchaseInvoice.findFirst({
     where: { id: invoiceId, userId, isInternalSort: false },
@@ -399,35 +398,26 @@ async function reversePurchaseInvoiceImpact(
     });
   }
 
-  const journalRefs: Array<{ referenceType: string; referenceId: string; reversalType: string }> = [
+  const journalRefs: Array<{ referenceType: string; referenceId: string }> = [
     {
       referenceType: 'PURCHASE',
       referenceId: existing.invoiceNumber,
-      reversalType: 'PURCHASE_REVERSAL',
     },
   ];
   if (existing.advanceApplied > 0) {
     journalRefs.push({
       referenceType: 'ADVANCE_APPLIED',
       referenceId: existing.invoiceNumber,
-      reversalType: 'ADVANCE_REVERSAL',
     });
   }
   for (const pay of existing.payments) {
     journalRefs.push({
       referenceType: 'PURCHASE_PAYMENT',
       referenceId: pay.paymentNumber,
-      reversalType: 'PURCHASE_PAYMENT_REVERSAL',
     });
   }
 
-  await postJournalReversalsByRefs(
-    tx,
-    userId,
-    journalRefs,
-    `${actionLabel} ${existing.invoiceNumber}`,
-    new Date()
-  );
+  await deleteJournalEntriesByRefs(tx, userId, journalRefs);
 
   if (existing.payments.length > 0) {
     await tx.purchasePayment.deleteMany({
@@ -458,12 +448,7 @@ export async function updatePurchaseInvoice(
   }
 
   return prisma.$transaction(async (tx) => {
-    const existing = await reversePurchaseInvoiceImpact(
-      tx,
-      userId,
-      invoiceId,
-      'Edited Purchase Invoice'
-    );
+    const existing = await reversePurchaseInvoiceImpact(tx, userId, invoiceId);
     return applyPurchaseInvoiceInTx(tx, userId, input, {
       id: existing.id,
       invoiceNumber: existing.invoiceNumber,
@@ -473,12 +458,7 @@ export async function updatePurchaseInvoice(
 
 export async function deletePurchaseInvoice(userId: number, invoiceId: number) {
   return prisma.$transaction(async (tx) => {
-    const existing = await reversePurchaseInvoiceImpact(
-      tx,
-      userId,
-      invoiceId,
-      'Deleted Purchase Invoice'
-    );
+    const existing = await reversePurchaseInvoiceImpact(tx, userId, invoiceId);
     await tx.purchaseInvoice.delete({ where: { id: existing.id } });
     return {
       deleted: true,

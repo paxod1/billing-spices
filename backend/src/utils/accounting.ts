@@ -256,53 +256,49 @@ export function assertWithin24Hours(createdAt: Date, documentLabel: string) {
   }
 }
 
-export async function postJournalReversalsByRefs(
+export async function deleteJournalEntriesByRefs(
   tx: Prisma.TransactionClient,
   userId: number,
-  refs: Array<{ referenceType: string; referenceId: string; reversalType: string }>,
-  descriptionPrefix: string,
-  reversalDate: Date = new Date()
+  refs: Array<{ referenceType: string; referenceId: string }>
 ) {
-  for (const ref of refs) {
-    const lastReversal = await tx.journalEntry.findFirst({
-      where: {
-        userId,
-        referenceType: ref.reversalType,
-        referenceId: ref.referenceId,
-      },
-      orderBy: { id: 'desc' },
-      select: { id: true },
-    });
+  if (refs.length === 0) return;
 
-    const entries = await tx.journalEntry.findMany({
-      where: {
-        userId,
-        referenceType: ref.referenceType,
-        referenceId: ref.referenceId,
-        ...(lastReversal ? { id: { gt: lastReversal.id } } : {}),
-      },
-      include: {
-        lines: { include: { account: true } },
-      },
-      orderBy: { id: 'asc' },
-    });
+  const entries = await tx.journalEntry.findMany({
+    where: {
+      userId,
+      OR: refs.map((r) => ({
+        referenceType: r.referenceType,
+        referenceId: r.referenceId,
+      })),
+    },
+    include: {
+      lines: { include: { account: true } },
+    },
+  });
 
-    for (const orig of entries) {
-      if (!orig.lines.length) continue;
-      await postJournalEntry(tx, userId, {
-        date: reversalDate,
-        referenceType: ref.reversalType,
-        referenceId: ref.referenceId,
-        description: `${descriptionPrefix} — Reversal of ${orig.voucherNumber} (${orig.description})`,
-        lines: orig.lines.map((l) => ({
-          accountId: l.accountId,
-          debit: l.credit,
-          credit: l.debit,
-          narration: `Reversal: ${l.narration || orig.description}`,
-        })),
+  if (entries.length === 0) return;
+
+  for (const entry of entries) {
+    for (const l of entry.lines) {
+      const delta =
+        l.account.normalBalance === 'DEBIT'
+          ? round2(l.debit - l.credit)
+          : round2(l.credit - l.debit);
+      await tx.account.update({
+        where: { id: l.accountId },
+        data: {
+          balance: { decrement: delta },
+        },
       });
     }
   }
+
+  await tx.journalEntry.deleteMany({
+    where: {
+      userId,
+      id: { in: entries.map((e) => e.id) },
+    },
+  });
 }
 
 export async function recomputeProductAvgCostFromLots(

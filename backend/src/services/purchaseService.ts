@@ -109,16 +109,22 @@ export async function createPurchaseInvoice(userId: number, input: CreatePurchas
     }
 
     const totalAmount = round2(subtotal + totalTax);
+    const availableAdvance = round2(Math.max(0, supplier.advanceBalance || 0));
+    const advanceApplied = round2(Math.min(availableAdvance, totalAmount));
+    const remainingAfterAdvance = round2(Math.max(0, totalAmount - advanceApplied));
+
     const requestedPaid = round2(Math.max(0, input.paidNow || 0));
-    if (requestedPaid > totalAmount + 0.01) {
+    if (requestedPaid > remainingAfterAdvance + 0.01) {
       throw new Error(
-        `Pay now amount ₹${requestedPaid} exceeds purchase invoice total ₹${totalAmount}.`
+        `Pay now amount ₹${requestedPaid} exceeds net payable balance ₹${remainingAfterAdvance} after ₹${advanceApplied} advance credit.`
       );
     }
-    const actualPaidNow = requestedPaid > 0 ? Math.min(requestedPaid, totalAmount) : 0;
-    const balanceDue = round2(Math.max(0, totalAmount - actualPaidNow));
+    const actualPaidNow =
+      requestedPaid > 0 ? Math.min(requestedPaid, remainingAfterAdvance) : 0;
+    const totalPaid = round2(advanceApplied + actualPaidNow);
+    const balanceDue = round2(Math.max(0, totalAmount - totalPaid));
     const invoiceStatus =
-      balanceDue <= 0.005 ? 'PAID' : actualPaidNow > 0 ? 'PARTIAL' : 'UNPAID';
+      balanceDue <= 0.005 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID';
 
     let cashAccount: { id: number; code: string; name: string; balance: number } | null = null;
     if (actualPaidNow > 0) {
@@ -154,7 +160,8 @@ export async function createPurchaseInvoice(userId: number, input: CreatePurchas
         subtotal,
         taxAmount: totalTax,
         totalAmount,
-        paidAmount: actualPaidNow,
+        advanceApplied,
+        paidAmount: totalPaid,
         balanceDue,
         status: invoiceStatus,
         notes: input.notes?.trim() || null,
@@ -207,6 +214,48 @@ export async function createPurchaseInvoice(userId: number, input: CreatePurchas
       description: `Purchase Invoice ${invoiceNumber} from ${supplier.name}`,
       lines: journalLines,
     });
+
+    if (advanceApplied > 0) {
+      await tx.account.upsert({
+        where: { userId_code: { userId, code: ACCOUNT_CODES.SUPPLIER_ADVANCES } },
+        update: {},
+        create: {
+          userId,
+          code: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+          name: 'Supplier Advances',
+          type: 'ASSET',
+          normalBalance: 'DEBIT',
+          isSystem: true,
+          balance: 0,
+        },
+      });
+
+      await tx.supplier.update({
+        where: { id: supplier.id },
+        data: {
+          advanceBalance: round2(Math.max(0, availableAdvance - advanceApplied)),
+        },
+      });
+
+      await postJournalEntry(tx, userId, {
+        date: input.invoiceDate,
+        referenceType: 'ADVANCE_APPLIED',
+        referenceId: invoiceNumber,
+        description: `Applied Supplier Advance (${supplier.name}) to ${invoiceNumber}`,
+        lines: [
+          {
+            accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
+            debit: advanceApplied,
+            narration: `Advance adjusted against ${invoiceNumber}`,
+          },
+          {
+            accountCode: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+            credit: advanceApplied,
+            narration: `Supplier advance used on ${invoiceNumber}`,
+          },
+        ],
+      });
+    }
 
     if (actualPaidNow > 0 && cashAccount) {
       const paymentNumber = await generateNextNumber(
@@ -266,13 +315,16 @@ export interface RecordPurchasePaymentInput {
   paymentDate: Date;
   accountCode: string; // '1000' or '1010'
   notes?: string;
-  allocations: PurchasePaymentAllocation[];
+  allocations?: PurchasePaymentAllocation[];
+  advanceAmount?: number;
 }
 
 export async function recordPurchasePayment(userId: number, input: RecordPurchasePaymentInput) {
-  const validAllocations = input.allocations.filter((a) => round2(a.amount) > 0);
-  if (validAllocations.length === 0) {
-    throw new Error('Enter a paying amount greater than zero for at least one invoice.');
+  const validAllocations = (input.allocations || []).filter((a) => round2(a.amount) > 0);
+  const advanceAmount = round2(Math.max(0, input.advanceAmount || 0));
+
+  if (validAllocations.length === 0 && advanceAmount <= 0) {
+    throw new Error('Enter a paying amount for an invoice or a Supplier Advance amount.');
   }
 
   return prisma.$transaction(async (tx) => {
@@ -286,7 +338,8 @@ export async function recordPurchasePayment(userId: number, input: RecordPurchas
     });
     if (!cashAccount) throw new Error('Payment account not found.');
 
-    const totalPaying = round2(validAllocations.reduce((s, a) => s + round2(a.amount), 0));
+    const invoicesPaying = round2(validAllocations.reduce((s, a) => s + round2(a.amount), 0));
+    const totalPaying = round2(invoicesPaying + advanceAmount);
     if (cashAccount.balance + 0.005 < totalPaying) {
       throw new Error(
         `Insufficient balance in ${cashAccount.name} (Available: ₹${round2(cashAccount.balance).toLocaleString('en-IN')}, Needed: ₹${totalPaying.toLocaleString('en-IN')}). Please add Cash/Capital first.`
@@ -334,6 +387,7 @@ export async function recordPurchasePayment(userId: number, input: RecordPurchas
           accountId: cashAccount.id,
           paymentDate: input.paymentDate,
           amount: actualPaid,
+          isAdvance: false,
           paymentMode,
           notes: input.notes?.trim() || null,
         },
@@ -366,6 +420,86 @@ export async function recordPurchasePayment(userId: number, input: RecordPurchas
       createdPayments.push(payment);
     }
 
-    return createdPayments;
+    let newSupplierAdvanceBalance = round2(supplier.advanceBalance || 0);
+    if (advanceAmount > 0) {
+      await tx.account.upsert({
+        where: { userId_code: { userId, code: ACCOUNT_CODES.SUPPLIER_ADVANCES } },
+        update: {},
+        create: {
+          userId,
+          code: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+          name: 'Supplier Advances',
+          type: 'ASSET',
+          normalBalance: 'DEBIT',
+          isSystem: true,
+          balance: 0,
+        },
+      });
+
+      newSupplierAdvanceBalance = round2(newSupplierAdvanceBalance + advanceAmount);
+      await tx.supplier.update({
+        where: { id: supplier.id },
+        data: { advanceBalance: newSupplierAdvanceBalance },
+      });
+
+      const advPayNumber = await generateNextNumber(
+        tx,
+        userId,
+        'PAY',
+        'purchasePayment',
+        'paymentNumber'
+      );
+
+      const advPayment = await tx.purchasePayment.create({
+        data: {
+          userId,
+          paymentNumber: advPayNumber,
+          supplierId: supplier.id,
+          purchaseInvoiceId: null,
+          accountId: cashAccount.id,
+          paymentDate: input.paymentDate,
+          amount: advanceAmount,
+          isAdvance: true,
+          paymentMode,
+          notes: input.notes?.trim() || 'Supplier Advance Payment (auto-deduct on next purchase)',
+        },
+        include: {
+          purchaseInvoice: true,
+          supplier: true,
+          account: true,
+        },
+      });
+
+      await postJournalEntry(tx, userId, {
+        date: input.paymentDate,
+        referenceType: 'PURCHASE_PAYMENT',
+        referenceId: advPayNumber,
+        description: `Supplier Advance Payment ${advPayNumber} to ${supplier.name}`,
+        lines: [
+          {
+            accountCode: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+            debit: advanceAmount,
+            narration: `Advance paid to ${supplier.name}`,
+          },
+          {
+            accountCode: cashAccount.code,
+            credit: advanceAmount,
+            narration: `Paid via ${cashAccount.name} — ${advPayNumber}`,
+          },
+        ],
+      });
+
+      createdPayments.push(advPayment);
+    }
+
+    return {
+      supplierId: supplier.id,
+      supplierName: supplier.name,
+      invoicesPaidTotal: invoicesPaying,
+      advanceAdded: advanceAmount,
+      totalPaid: totalPaying,
+      newSupplierAdvanceBalance,
+      payments: createdPayments,
+    };
   });
 }

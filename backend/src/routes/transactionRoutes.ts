@@ -160,20 +160,29 @@ router.post('/purchases', async (req, res, next) => {
 router.post('/purchases/payments', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const schema = z.object({
-      supplierId: z.number().int().positive(),
-      paymentDate: z.string().optional(),
-      accountCode: z.enum(['1000', '1010']).default('1000'),
-      notes: z.string().optional(),
-      allocations: z
-        .array(
-          z.object({
-            purchaseInvoiceId: z.number().int().positive(),
-            amount: z.number().nonnegative(),
-          })
-        )
-        .min(1),
-    });
+    const schema = z
+      .object({
+        supplierId: z.number().int().positive(),
+        paymentDate: z.string().optional(),
+        accountCode: z.enum(['1000', '1010']).default('1000'),
+        notes: z.string().optional(),
+        allocations: z
+          .array(
+            z.object({
+              purchaseInvoiceId: z.number().int().positive(),
+              amount: z.number().nonnegative(),
+            })
+          )
+          .optional()
+          .default([]),
+        advanceAmount: z.number().nonnegative().optional(),
+      })
+      .refine(
+        (d) =>
+          (d.allocations && d.allocations.some((a) => a.amount > 0)) ||
+          (d.advanceAmount ?? 0) > 0,
+        { message: 'Enter an invoice payment amount or a Supplier Advance amount.' }
+      );
     const parsed = schema.parse(req.body);
     const payments = await recordPurchasePayment(userId, {
       ...parsed,

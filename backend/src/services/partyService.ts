@@ -134,6 +134,7 @@ export async function getSuppliersWithSummary(userId: number) {
       gstin: s.gstin,
       address: s.address,
       openingBalance: s.openingBalance,
+      advanceBalance: round2(s.advanceBalance || 0),
       invoiceCount: s.purchaseInvoices.length,
       totalPurchased,
       totalPaid,
@@ -248,11 +249,14 @@ export async function getSupplier360(userId: number, id: number) {
       date: pay.paymentDate,
       type: 'PAYMENT',
       refNumber: pay.paymentNumber,
-      description: `Payment via ${pay.account.name} against ${pay.purchaseInvoice.invoiceNumber}`,
+      description:
+        pay.isAdvance || !pay.purchaseInvoice
+          ? `Supplier Advance Payment via ${pay.account.name}`
+          : `Payment via ${pay.account.name} against ${pay.purchaseInvoice.invoiceNumber}`,
       status: 'PAID',
       billed: 0,
       paid: pay.amount,
-      invoiceId: pay.purchaseInvoiceId,
+      invoiceId: pay.purchaseInvoiceId ?? undefined,
     });
   }
 
@@ -276,6 +280,7 @@ export async function getSupplier360(userId: number, id: number) {
       totalPurchased,
       totalPaid,
       netBalanceDue,
+      advanceBalance: round2(supplier.advanceBalance || 0),
       pendingInvoicesCount: supplier.purchaseInvoices.filter((i) => i.balanceDue > 0).length,
     },
     pendingInvoices: supplier.purchaseInvoices.filter((i) => i.balanceDue > 0),

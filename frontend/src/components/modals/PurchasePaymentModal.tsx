@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Sparkles, WalletCards } from 'lucide-react';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { StatusBadge } from '@/components/ui/StatusBadge';
@@ -12,6 +12,8 @@ import { useApp } from '@/context/AppContext';
 interface Supplier {
   id: number;
   name: string;
+  advanceBalance?: number;
+  balanceDue?: number;
 }
 
 interface PurchaseInvoice {
@@ -25,6 +27,15 @@ interface PurchaseInvoice {
   status: string;
 }
 
+interface PurchasePaymentResponse {
+  supplierId: number;
+  supplierName: string;
+  invoicesPaidTotal: number;
+  advanceAdded: number;
+  totalPaid: number;
+  newSupplierAdvanceBalance: number;
+}
+
 export function PurchasePaymentModal() {
   const { activeModal, modalPayload, closeModal, triggerRefresh, showToast, cashInHand, bankBalance } =
     useApp();
@@ -34,6 +45,7 @@ export function PurchasePaymentModal() {
   const [supplierId, setSupplierId] = useState('');
   const [pendingInvoices, setPendingInvoices] = useState<PurchaseInvoice[]>([]);
   const [allocations, setAllocations] = useState<Record<number, string>>({});
+  const [advanceAmount, setAdvanceAmount] = useState('');
   const [paymentDate, setPaymentDate] = useState(toDateInputValue());
   const [accountCode, setAccountCode] = useState<'1000' | '1010'>('1000');
   const [notes, setNotes] = useState('');
@@ -48,6 +60,7 @@ export function PurchasePaymentModal() {
     setAccountCode('1000');
     setNotes('');
     setAllocations({});
+    setAdvanceAmount('');
     setPendingInvoices([]);
     apiGet<Supplier[]>('/api/suppliers')
       .then((sups) => {
@@ -65,6 +78,7 @@ export function PurchasePaymentModal() {
     if (!open || !supplierId) {
       setPendingInvoices([]);
       setAllocations({});
+      setAdvanceAmount('');
       return;
     }
     setFetchingInvoices(true);
@@ -83,11 +97,25 @@ export function PurchasePaymentModal() {
       .finally(() => setFetchingInvoices(false));
   }, [open, supplierId, modalPayload.purchaseInvoiceId]);
 
-  const totalPaying = useMemo(() => {
+  const selectedSupplier = useMemo(
+    () => suppliers.find((s) => String(s.id) === supplierId) || null,
+    [suppliers, supplierId]
+  );
+
+  const invoicesPaying = useMemo(() => {
     return round2(
       Object.values(allocations).reduce((sum, val) => sum + (Number(val) > 0 ? Number(val) : 0), 0)
     );
   }, [allocations]);
+
+  const advancePaying = useMemo(() => {
+    const n = Number(advanceAmount);
+    return Number.isFinite(n) && n > 0 ? round2(n) : 0;
+  }, [advanceAmount]);
+
+  const totalPaying = useMemo(() => {
+    return round2(invoicesPaying + advancePaying);
+  }, [invoicesPaying, advancePaying]);
 
   const availableBalance = accountCode === '1000' ? cashInHand : bankBalance;
 
@@ -101,7 +129,7 @@ export function PurchasePaymentModal() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!supplierId) {
+    if (!supplierId || !selectedSupplier) {
       setError('Please select a supplier.');
       return;
     }
@@ -112,23 +140,36 @@ export function PurchasePaymentModal() {
       }))
       .filter((a) => a.amount > 0);
 
-    if (entries.length === 0) {
-      setError('Enter "This Time Paying Amount" for at least one pending invoice.');
+    if (entries.length === 0 && advancePaying <= 0) {
+      setError('Enter an invoice paying amount or a Supplier Advance amount greater than zero.');
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      await apiPost('/api/purchases/payments', {
+      const res = await apiPost<PurchasePaymentResponse>('/api/purchases/payments', {
         supplierId: Number(supplierId),
         paymentDate,
         accountCode,
         notes: notes.trim() || undefined,
         allocations: entries,
+        advanceAmount: advancePaying > 0 ? advancePaying : 0,
       });
       triggerRefresh();
-      showToast(`Vendor payment of ${formatINR(totalPaying)} recorded & deducted from Cash`);
+      if (res.advanceAdded > 0 && res.invoicesPaidTotal > 0) {
+        showToast(
+          `Paid ${formatINR(res.totalPaid)} to ${selectedSupplier.name} (${formatINR(res.invoicesPaidTotal)} invoices + ${formatINR(res.advanceAdded)} advance)`
+        );
+      } else if (res.advanceAdded > 0) {
+        showToast(
+          `Paid ${formatINR(res.advanceAdded)} Supplier Advance to ${selectedSupplier.name} & deducted from Cash`
+        );
+      } else {
+        showToast(
+          `Vendor payment of ${formatINR(res.totalPaid)} recorded & deducted from Cash`
+        );
+      }
       closeModal();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to record purchase payment');
@@ -142,7 +183,7 @@ export function PurchasePaymentModal() {
       open={open}
       onClose={closeModal}
       title="Purchase Payment (Pay Supplier)"
-      subtitle="Select pending purchase invoices; payment deducts automatically from Cash & posts to Journal"
+      subtitle="Settle pending invoices and/or pay Supplier Advance (auto-deducted from next purchase)"
       variant="modal"
       size="xl"
       error={error}
@@ -156,9 +197,24 @@ export function PurchasePaymentModal() {
           <label className="block text-xs font-medium text-slate-700 mb-1">Supplier *</label>
           <Dropdown
             value={supplierId}
-            onChange={setSupplierId}
+            onChange={(val) => {
+              setSupplierId(val);
+              setAdvanceAmount('');
+              setError(null);
+            }}
             placeholder="-- Select Supplier --"
-            options={suppliers.map((s) => ({ value: String(s.id), label: s.name }))}
+            options={suppliers.map((s) => {
+              const parts: string[] = [];
+              if ((s.balanceDue || 0) > 0) parts.push(`Due: ${formatINR(s.balanceDue || 0)}`);
+              if ((s.advanceBalance || 0) > 0) {
+                parts.push(`Advance: ${formatINR(s.advanceBalance || 0)}`);
+              }
+              return {
+                value: String(s.id),
+                label: s.name,
+                sublabel: parts.length > 0 ? parts.join(' • ') : 'Settled',
+              };
+            })}
             emptyText="No suppliers found"
           />
         </div>
@@ -187,6 +243,18 @@ export function PurchasePaymentModal() {
         </div>
       </div>
 
+      {/* Current Advance Credit Badge */}
+      {selectedSupplier && (selectedSupplier.advanceBalance || 0) > 0 && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs text-emerald-900">
+          <span className="inline-flex items-center gap-1.5 font-semibold">
+            <WalletCards className="w-4 h-4 text-emerald-700" />
+            Existing Supplier Advance Balance with {selectedSupplier.name}:{' '}
+            <strong>{formatINR(selectedSupplier.advanceBalance || 0)}</strong>
+          </span>
+          <span className="text-emerald-700">Auto-deducts on next Purchase Invoice</span>
+        </div>
+      )}
+
       {/* Pending Invoices Table */}
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -206,14 +274,15 @@ export function PurchasePaymentModal() {
 
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           {!supplierId ? (
-            <div className="p-6 text-center text-xs text-slate-500">
-              Choose a supplier above to fetch their pending purchase invoices.
+            <div className="p-5 text-center text-xs text-slate-500">
+              Choose a supplier above to settle invoices or pay a Supplier Advance.
             </div>
           ) : fetchingInvoices ? (
-            <div className="p-6 text-center text-xs text-slate-500">Loading pending invoices...</div>
+            <div className="p-5 text-center text-xs text-slate-500">Loading pending invoices...</div>
           ) : pendingInvoices.length === 0 ? (
-            <div className="p-6 text-center text-xs text-emerald-700 bg-emerald-50/50">
-              All purchase invoices for this supplier are fully settled!
+            <div className="p-4 text-center text-xs text-emerald-700 bg-emerald-50/50">
+              No pending invoices for {selectedSupplier?.name}. You can record an{' '}
+              <strong>Advance Payment</strong> below for future purchases!
             </div>
           ) : (
             <table className="w-full text-xs">
@@ -278,13 +347,63 @@ export function PurchasePaymentModal() {
         </div>
       </div>
 
+      {/* Supplier Advance Payment Section */}
+      {selectedSupplier && (
+        <div className="p-4 rounded-xl bg-[#F4F9F1]/70 border border-[#C9E2BA] space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#689D4B]" />
+              <div>
+                <div className="text-xs font-bold text-slate-800">
+                  Supplier Advance Payment (Optional)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Advance paid to {selectedSupplier.name} reduces their next Purchase Invoice automatically
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Advance Payment Amount (₹)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                placeholder="0.00"
+                value={advanceAmount}
+                onChange={(e) => setAdvanceAmount(e.target.value)}
+                className="w-full px-3 py-2 text-xs font-bold bg-white border border-[#689D4B] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 tabular-nums"
+              />
+            </div>
+
+            <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
+              <span className="text-slate-500">Invoices + Advance:</span>
+              <span className="font-semibold text-slate-800 tabular-nums">
+                {formatINR(invoicesPaying)} + {formatINR(advancePaying)}
+              </span>
+            </div>
+
+            <div className="px-3 py-2 rounded-lg bg-white border border-[#C9E2BA] flex items-center justify-between text-xs">
+              <span className="text-slate-600 font-medium">Total Paying Now:</span>
+              <span className="text-sm font-bold text-[#43682F] tabular-nums">
+                {formatINR(totalPaying)}
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
       <div>
         <label className="block text-xs font-medium text-slate-700 mb-1">Payment Notes</label>
         <input
           type="text"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="Receipt reference, NEFT/UPI ID, or cash voucher memo..."
+          placeholder="Receipt reference, NEFT/UPI ID, or advance payment memo..."
           className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#689D4B]"
         />
       </div>

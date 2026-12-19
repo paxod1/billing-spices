@@ -12,6 +12,7 @@ interface Supplier {
   id: number;
   name: string;
   address?: string | null;
+  advanceBalance?: number;
 }
 
 interface Product {
@@ -192,15 +193,24 @@ export function PurchaseInvoiceModal() {
     };
   }, [items, products, withTax]);
 
+  const selectedSupplier = useMemo(
+    () => suppliers.find((s) => String(s.id) === supplierId) || null,
+    [suppliers, supplierId]
+  );
+
+  const availableAdvance = round2(Math.max(0, selectedSupplier?.advanceBalance || 0));
+  const advanceApplied = round2(Math.min(availableAdvance, totals.grandTotal));
+  const netPayableAfterAdvance = round2(Math.max(0, totals.grandTotal - advanceApplied));
+
   const effectivePaidNow = useMemo(() => {
-    if (payMode === 'FULL') return totals.grandTotal;
+    if (payMode === 'FULL') return netPayableAfterAdvance;
     if (payMode === 'PARTIAL') return round2(Math.max(0, Number(paidNow) || 0));
     return 0;
-  }, [payMode, paidNow, totals.grandTotal]);
+  }, [payMode, paidNow, netPayableAfterAdvance]);
 
   const balanceAfterPay = useMemo(() => {
-    return round2(Math.max(0, totals.grandTotal - effectivePaidNow));
-  }, [totals.grandTotal, effectivePaidNow]);
+    return round2(Math.max(0, netPayableAfterAdvance - effectivePaidNow));
+  }, [netPayableAfterAdvance, effectivePaidNow]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,15 +227,17 @@ export function PurchaseInvoiceModal() {
       setError('Please enter a Pay Now amount greater than zero, or switch to Unpaid.');
       return;
     }
-    if (effectivePaidNow > totals.grandTotal + 0.01) {
-      setError('Pay Now amount cannot exceed the total invoice payable.');
+    if (effectivePaidNow > netPayableAfterAdvance + 0.01) {
+      setError(
+        `Pay Now amount cannot exceed net payable after advance (${formatINR(netPayableAfterAdvance)}).`
+      );
       return;
     }
 
     setLoading(true);
     setError(null);
     try {
-      const inv = await apiPost<{ invoiceNumber: string }>('/api/purchases', {
+      const inv = await apiPost<{ invoiceNumber: string; advanceApplied?: number }>('/api/purchases', {
         supplierId: Number(supplierId),
         supplierBillNo: supplierBillNo.trim() || undefined,
         companyAddress: companyAddress.trim(),
@@ -245,11 +257,22 @@ export function PurchaseInvoiceModal() {
         })),
       });
       triggerRefresh();
-      showToast(
-        effectivePaidNow > 0
-          ? `Purchase Invoice ${inv.invoiceNumber} saved • Paid ${formatINR(effectivePaidNow)}`
-          : `Purchase Invoice ${inv.invoiceNumber} saved & stock updated`
-      );
+      const advUsed = round2(inv.advanceApplied || 0);
+      if (advUsed > 0 && effectivePaidNow > 0) {
+        showToast(
+          `Purchase Invoice ${inv.invoiceNumber} saved • Advance ${formatINR(advUsed)} deducted & Paid ${formatINR(effectivePaidNow)}`
+        );
+      } else if (advUsed > 0) {
+        showToast(
+          `Purchase Invoice ${inv.invoiceNumber} saved • ${formatINR(advUsed)} Supplier Advance deducted`
+        );
+      } else if (effectivePaidNow > 0) {
+        showToast(
+          `Purchase Invoice ${inv.invoiceNumber} saved • Paid ${formatINR(effectivePaidNow)}`
+        );
+      } else {
+        showToast(`Purchase Invoice ${inv.invoiceNumber} saved & stock updated`);
+      }
       closeModal();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save purchase invoice');
@@ -289,7 +312,14 @@ export function PurchaseInvoiceModal() {
             value={supplierId}
             onChange={handleSelectSupplier}
             placeholder="-- Select Supplier --"
-            options={suppliers.map((s) => ({ value: String(s.id), label: s.name }))}
+            options={suppliers.map((s) => ({
+              value: String(s.id),
+              label: s.name,
+              sublabel:
+                (s.advanceBalance || 0) > 0
+                  ? `Advance Credit: ${formatINR(s.advanceBalance || 0)}`
+                  : undefined,
+            }))}
             emptyText="No suppliers found"
           />
         </div>
@@ -361,6 +391,23 @@ export function PurchaseInvoiceModal() {
               {savingSup ? 'Saving...' : 'Save & Select'}
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Supplier Advance Auto-Deduction Banner */}
+      {availableAdvance > 0 && (
+        <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+          <div>
+            <strong>Supplier Advance Credit Available: {formatINR(availableAdvance)}</strong>
+            <span className="ml-1.5 text-emerald-700">
+              — {advanceApplied > 0 ? `${formatINR(advanceApplied)} will be automatically deducted from this purchase.` : 'Will be automatically applied to this purchase payable.'}
+            </span>
+          </div>
+          {totals.grandTotal > 0 && (
+            <span className="font-bold text-emerald-800 tabular-nums">
+              Net Payable: {formatINR(netPayableAfterAdvance)}
+            </span>
+          )}
         </div>
       )}
 
@@ -651,7 +698,7 @@ export function PurchaseInvoiceModal() {
               type="button"
               onClick={() => {
                 setPayMode('FULL');
-                setPaidNow(totals.grandTotal > 0 ? String(totals.grandTotal) : '');
+                setPaidNow(netPayableAfterAdvance > 0 ? String(netPayableAfterAdvance) : '');
               }}
               className={`px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
                 payMode === 'FULL' ? 'bg-[#689D4B] text-white' : 'text-slate-600 hover:text-slate-900'
@@ -671,12 +718,12 @@ export function PurchaseInvoiceModal() {
               type="number"
               step="0.01"
               min="0"
-              max={totals.grandTotal || undefined}
+              max={netPayableAfterAdvance || undefined}
               placeholder="0.00"
               value={
                 payMode === 'FULL'
-                  ? totals.grandTotal > 0
-                    ? String(totals.grandTotal)
+                  ? netPayableAfterAdvance > 0
+                    ? String(netPayableAfterAdvance)
                     : '0'
                   : paidNow
               }
@@ -686,14 +733,17 @@ export function PurchaseInvoiceModal() {
                 setPaidNow(raw);
                 if (val <= 0) {
                   setPayMode('UNPAID');
-                } else if (totals.grandTotal > 0 && Math.abs(val - totals.grandTotal) <= 0.01) {
+                } else if (
+                  netPayableAfterAdvance > 0 &&
+                  Math.abs(val - netPayableAfterAdvance) <= 0.01
+                ) {
                   setPayMode('FULL');
                 } else {
                   setPayMode('PARTIAL');
                 }
               }}
               className={`w-full px-3 py-2 text-xs font-bold bg-white border rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 ${
-                effectivePaidNow > totals.grandTotal + 0.01
+                effectivePaidNow > netPayableAfterAdvance + 0.01
                   ? 'border-rose-400 text-rose-700'
                   : 'border-slate-300 text-slate-900'
               }`}
@@ -770,9 +820,23 @@ export function PurchaseInvoiceModal() {
             </div>
           )}
           <div className="pt-2 border-t border-slate-200 flex justify-between text-sm font-bold text-slate-900">
-            <span>Total Payable</span>
+            <span>Total Purchase</span>
             <span className="text-[#43682F] tabular-nums">{formatINR(totals.grandTotal)}</span>
           </div>
+          {advanceApplied > 0 && (
+            <>
+              <div className="flex justify-between text-emerald-700 font-semibold">
+                <span>Less: Supplier Advance Applied</span>
+                <span className="tabular-nums">- {formatINR(advanceApplied)}</span>
+              </div>
+              <div className="flex justify-between text-sm font-bold text-slate-900 pt-1 border-t border-dashed border-slate-200">
+                <span>Net Payable After Advance</span>
+                <span className="text-[#43682F] tabular-nums">
+                  {formatINR(netPayableAfterAdvance)}
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </ModalShell>

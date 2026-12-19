@@ -98,6 +98,7 @@ model Supplier {
   gstin            String?
   address          String?
   openingBalance   Float             @default(0)
+  advanceBalance   Float             @default(0)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
   purchaseInvoices PurchaseInvoice[]
@@ -138,6 +139,7 @@ model PurchaseInvoice {
   subtotal        Float
   taxAmount       Float             @default(0)
   totalAmount     Float
+  advanceApplied  Float             @default(0)
   paidAmount      Float             @default(0)
   balanceDue      Float
   status          String            @default("UNPAID") // UNPAID | PARTIAL | PAID
@@ -168,21 +170,22 @@ model PurchaseItem {
 }
 
 model PurchasePayment {
-  id                Int             @id @default(autoincrement())
-  userId            Int             @default(1)
-  user              User            @relation(fields: [userId], references: [id])
+  id                Int              @id @default(autoincrement())
+  userId            Int              @default(1)
+  user              User             @relation(fields: [userId], references: [id])
   paymentNumber     String
   supplierId        Int
-  supplier          Supplier        @relation(fields: [supplierId], references: [id])
-  purchaseInvoiceId Int
-  purchaseInvoice   PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id])
+  supplier          Supplier         @relation(fields: [supplierId], references: [id])
+  purchaseInvoiceId Int?
+  purchaseInvoice   PurchaseInvoice? @relation(fields: [purchaseInvoiceId], references: [id])
   accountId         Int
-  account           Account         @relation(fields: [accountId], references: [id])
+  account           Account          @relation(fields: [accountId], references: [id])
   paymentDate       DateTime
   amount            Float
-  paymentMode       String          @default("CASH") // CASH | BANK_UPI
+  isAdvance         Boolean          @default(false)
+  paymentMode       String           @default("CASH") // CASH | BANK_UPI
   notes             String?
-  createdAt         DateTime        @default(now())
+  createdAt         DateTime         @default(now())
 
   @@unique([userId, paymentNumber])
 }

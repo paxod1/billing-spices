@@ -13,6 +13,7 @@ interface ModalShellProps {
   error?: string | null;
   loading?: boolean;
   submitLabel?: string;
+  submitVariant?: 'primary' | 'danger';
   onSubmit?: (e: React.FormEvent) => void;
   footerExtra?: React.ReactNode;
   hideFooter?: boolean;
@@ -36,6 +37,7 @@ export function ModalShell({
   error,
   loading = false,
   submitLabel = 'Save',
+  submitVariant = 'primary',
   onSubmit,
   footerExtra,
   hideFooter = false,
@@ -110,7 +112,11 @@ export function ModalShell({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#689D4B] hover:bg-[#55843B] disabled:opacity-60 rounded-lg shadow-sm transition-colors"
+                  className={`inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white disabled:opacity-60 rounded-lg shadow-sm transition-colors ${
+                    submitVariant === 'danger'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : 'bg-[#689D4B] hover:bg-[#55843B]'
+                  }`}
                 >
                   {loading && <Loader2 className="w-4 h-4 animate-spin" />}
                   {submitLabel}

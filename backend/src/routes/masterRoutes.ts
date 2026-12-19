@@ -92,7 +92,10 @@ router.get('/products/:id/available-lots', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    const data = await getAvailableLotsForProduct(userId, id);
+    const excludeSalesInvoiceId = req.query.excludeSalesInvoiceId
+      ? Number(req.query.excludeSalesInvoiceId)
+      : undefined;
+    const data = await getAvailableLotsForProduct(userId, id, excludeSalesInvoiceId);
     if (!data) {
       res.status(404).json({ error: 'Product not found' });
       return;

@@ -3,8 +3,18 @@ import { z } from 'zod';
 import { prisma } from '../lib/prisma';
 import { AuthenticatedRequest } from '../middleware/authMiddleware';
 import { addOrAdjustCash, getCashSummaryAndLedger } from '../services/cashService';
-import { createPurchaseInvoice, recordPurchasePayment } from '../services/purchaseService';
-import { createSalesInvoice, recordSalesPayment } from '../services/salesService';
+import {
+  createPurchaseInvoice,
+  deletePurchaseInvoice,
+  recordPurchasePayment,
+  updatePurchaseInvoice,
+} from '../services/purchaseService';
+import {
+  createSalesInvoice,
+  deleteSalesInvoice,
+  recordSalesPayment,
+  updateSalesInvoice,
+} from '../services/salesService';
 import {
   createExpense,
   createOwnerDrawing,
@@ -119,39 +129,66 @@ router.get('/purchases/:id', async (req, res, next) => {
   }
 });
 
+const purchaseInvoiceBodySchema = z.object({
+  supplierId: z.number().int().positive(),
+  supplierBillNo: z.string().optional(),
+  companyAddress: z.string().optional(),
+  supplierAddress: z.string().optional(),
+  invoiceDate: z.string().optional(),
+  withTax: z.boolean().default(false),
+  taxType: z.enum(['CGST_SGST', 'IGST']).default('CGST_SGST'),
+  notes: z.string().optional(),
+  paidNow: z.number().nonnegative().optional(),
+  paymentAccountCode: z.enum(['1000', '1010']).optional(),
+  paymentNotes: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.number().int().positive(),
+        unit: z.string().default('KG'),
+        qty: z.number().positive(),
+        ratePerKg: z.number().positive(),
+        taxPercent: z.number().min(0).max(28).optional(),
+      })
+    )
+    .min(1),
+});
+
 router.post('/purchases', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const schema = z.object({
-      supplierId: z.number().int().positive(),
-      supplierBillNo: z.string().optional(),
-      companyAddress: z.string().optional(),
-      supplierAddress: z.string().optional(),
-      invoiceDate: z.string().optional(),
-      withTax: z.boolean().default(false),
-      taxType: z.enum(['CGST_SGST', 'IGST']).default('CGST_SGST'),
-      notes: z.string().optional(),
-      paidNow: z.number().nonnegative().optional(),
-      paymentAccountCode: z.enum(['1000', '1010']).optional(),
-      paymentNotes: z.string().optional(),
-      items: z
-        .array(
-          z.object({
-            productId: z.number().int().positive(),
-            unit: z.string().default('KG'),
-            qty: z.number().positive(),
-            ratePerKg: z.number().positive(),
-            taxPercent: z.number().min(0).max(28).optional(),
-          })
-        )
-        .min(1),
-    });
-    const parsed = schema.parse(req.body);
+    const parsed = purchaseInvoiceBodySchema.parse(req.body);
     const invoice = await createPurchaseInvoice(userId, {
       ...parsed,
       invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
     });
     res.status(201).json(invoice);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/purchases/:id', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const parsed = purchaseInvoiceBodySchema.parse(req.body);
+    const invoice = await updatePurchaseInvoice(userId, id, {
+      ...parsed,
+      invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
+    });
+    res.json(invoice);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/purchases/:id', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const result = await deletePurchaseInvoice(userId, id);
+    res.json(result);
   } catch (err) {
     next(err);
   }
@@ -245,7 +282,7 @@ router.get('/sales/:id', async (req, res, next) => {
       where: { id, userId },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { include: { product: true, lotAllocations: true } },
         payments: { include: { account: true }, orderBy: { paymentDate: 'desc' } },
       },
     });
@@ -259,45 +296,72 @@ router.get('/sales/:id', async (req, res, next) => {
   }
 });
 
+const salesInvoiceBodySchema = z.object({
+  customerId: z.number().int().positive(),
+  customerAddress: z.string().optional(),
+  invoiceDate: z.string().optional(),
+  withTax: z.boolean().default(false),
+  taxType: z.enum(['CGST_SGST', 'IGST']).default('CGST_SGST'),
+  notes: z.string().optional(),
+  receivedNow: z.number().nonnegative().optional(),
+  paymentAccountCode: z.enum(['1000', '1010']).optional(),
+  paymentNotes: z.string().optional(),
+  items: z
+    .array(
+      z.object({
+        productId: z.number().int().positive(),
+        unit: z.string().default('KG'),
+        qty: z.number().positive(),
+        ratePerKg: z.number().positive(),
+        taxPercent: z.number().min(0).max(28).optional(),
+        lotAllocations: z
+          .array(
+            z.object({
+              purchaseItemId: z.number().int().positive(),
+              qtyKg: z.number().positive(),
+            })
+          )
+          .optional(),
+      })
+    )
+    .min(1),
+});
+
 router.post('/sales', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const schema = z.object({
-      customerId: z.number().int().positive(),
-      customerAddress: z.string().optional(),
-      invoiceDate: z.string().optional(),
-      withTax: z.boolean().default(false),
-      taxType: z.enum(['CGST_SGST', 'IGST']).default('CGST_SGST'),
-      notes: z.string().optional(),
-      receivedNow: z.number().nonnegative().optional(),
-      paymentAccountCode: z.enum(['1000', '1010']).optional(),
-      paymentNotes: z.string().optional(),
-      items: z
-        .array(
-          z.object({
-            productId: z.number().int().positive(),
-            unit: z.string().default('KG'),
-            qty: z.number().positive(),
-            ratePerKg: z.number().positive(),
-            taxPercent: z.number().min(0).max(28).optional(),
-            lotAllocations: z
-              .array(
-                z.object({
-                  purchaseItemId: z.number().int().positive(),
-                  qtyKg: z.number().positive(),
-                })
-              )
-              .optional(),
-          })
-        )
-        .min(1),
-    });
-    const parsed = schema.parse(req.body);
+    const parsed = salesInvoiceBodySchema.parse(req.body);
     const invoice = await createSalesInvoice(userId, {
       ...parsed,
       invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
     });
     res.status(201).json(invoice);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.put('/sales/:id', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const parsed = salesInvoiceBodySchema.parse(req.body);
+    const invoice = await updateSalesInvoice(userId, id, {
+      ...parsed,
+      invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
+    });
+    res.json(invoice);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/sales/:id', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const result = await deleteSalesInvoice(userId, id);
+    res.json(result);
   } catch (err) {
     next(err);
   }

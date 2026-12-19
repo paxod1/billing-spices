@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Trash2, UserPlus, PackagePlus } from 'lucide-react';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { convertToKg, formatINR, round2, toDateInputValue } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 
@@ -33,10 +33,40 @@ interface LineRow {
   taxPercent: string;
 }
 
+interface EditingPurchaseInvoice {
+  id: number;
+  invoiceNumber: string;
+  supplierBillNo?: string | null;
+  supplierId: number;
+  companyAddress: string;
+  supplierAddress?: string | null;
+  invoiceDate: string;
+  withTax: boolean;
+  taxType: string;
+  advanceApplied?: number;
+  paidAmount: number;
+  balanceDue: number;
+  notes?: string | null;
+  items: Array<{
+    productId: number;
+    unit: string;
+    enteredQty: number;
+    ratePerKg: number;
+    taxPercent: number;
+  }>;
+  payments: Array<{
+    amount: number;
+    isAdvance?: boolean;
+    account?: { code: string };
+  }>;
+}
+
 export function PurchaseInvoiceModal() {
   const { activeModal, modalPayload, closeModal, triggerRefresh, showToast, company, brand, cashInHand, bankBalance } =
     useApp();
-  const open = activeModal === 'NEW_PURCHASE';
+  const isEdit = activeModal === 'EDIT_PURCHASE' && Boolean(modalPayload.purchaseInvoiceId);
+  const open = activeModal === 'NEW_PURCHASE' || activeModal === 'EDIT_PURCHASE';
+  const [editingInvoice, setEditingInvoice] = useState<EditingPurchaseInvoice | null>(null);
 
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -75,7 +105,10 @@ export function PurchaseInvoiceModal() {
   const [paymentAccountCode, setPaymentAccountCode] = useState<'1000' | '1010'>('1000');
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setEditingInvoice(null);
+      return;
+    }
     setError(null);
     setInvoiceDate(toDateInputValue());
     setSupplierBillNo('');
@@ -92,22 +125,65 @@ export function PurchaseInvoiceModal() {
     );
     setItems([{ productId: '', unit: 'KG', qty: '', ratePerKg: '', taxPercent: '5' }]);
 
-    Promise.all([apiGet<Supplier[]>('/api/suppliers'), apiGet<Product[]>('/api/products')])
-      .then(([sups, prods]) => {
+    const editFetch =
+      isEdit && modalPayload.purchaseInvoiceId
+        ? apiGet<EditingPurchaseInvoice>(`/api/purchases/${modalPayload.purchaseInvoiceId}`)
+        : Promise.resolve(null);
+
+    Promise.all([apiGet<Supplier[]>('/api/suppliers'), apiGet<Product[]>('/api/products'), editFetch])
+      .then(([sups, prods, inv]) => {
         setSuppliers(sups);
         setProducts(prods);
-        if (modalPayload.supplierId) {
+        if (inv) {
+          setEditingInvoice(inv);
+          setSupplierId(String(inv.supplierId));
+          setSupplierBillNo(inv.supplierBillNo || '');
+          setCompanyAddress(inv.companyAddress || '');
+          setSupplierAddress(inv.supplierAddress || '');
+          setInvoiceDate(toDateInputValue(inv.invoiceDate));
+          setWithTax(inv.withTax);
+          setTaxType((inv.taxType === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST');
+          setNotes(inv.notes || '');
+          setItems(
+            inv.items.map((it) => ({
+              productId: String(it.productId),
+              unit: it.unit || 'KG',
+              qty: String(it.enteredQty),
+              ratePerKg: String(it.ratePerKg),
+              taxPercent: String(it.taxPercent ?? 5),
+            }))
+          );
+          const directPaid = round2(
+            inv.payments
+              .filter((p) => !p.isAdvance)
+              .reduce((sum, p) => sum + p.amount, 0)
+          );
+          const acctCode = inv.payments[0]?.account?.code === '1010' ? '1010' : '1000';
+          setPaymentAccountCode(acctCode);
+          if (directPaid <= 0.005) {
+            setPayMode('UNPAID');
+            setPaidNow('');
+          } else if (inv.balanceDue <= 0.005) {
+            setPayMode('FULL');
+            setPaidNow(String(directPaid));
+          } else {
+            setPayMode('PARTIAL');
+            setPaidNow(String(directPaid));
+          }
+        } else if (modalPayload.supplierId) {
+          setEditingInvoice(null);
           const idStr = String(modalPayload.supplierId);
           setSupplierId(idStr);
           const found = sups.find((s) => s.id === modalPayload.supplierId);
           setSupplierAddress(found?.address || '');
         } else {
+          setEditingInvoice(null);
           setSupplierId('');
           setSupplierAddress('');
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load lookup data'));
-  }, [open, modalPayload.supplierId, company, brand]);
+  }, [open, isEdit, modalPayload.purchaseInvoiceId, modalPayload.supplierId, company, brand]);
 
   const handleSelectSupplier = (id: string) => {
     setSupplierId(id);
@@ -198,7 +274,13 @@ export function PurchaseInvoiceModal() {
     [suppliers, supplierId]
   );
 
-  const availableAdvance = round2(Math.max(0, selectedSupplier?.advanceBalance || 0));
+  const restoredEditAdvance =
+    isEdit && editingInvoice && String(editingInvoice.supplierId) === supplierId
+      ? editingInvoice.advanceApplied || 0
+      : 0;
+  const availableAdvance = round2(
+    Math.max(0, (selectedSupplier?.advanceBalance || 0) + restoredEditAdvance)
+  );
   const advanceApplied = round2(Math.min(availableAdvance, totals.grandTotal));
   const netPayableAfterAdvance = round2(Math.max(0, totals.grandTotal - advanceApplied));
 
@@ -237,7 +319,7 @@ export function PurchaseInvoiceModal() {
     setLoading(true);
     setError(null);
     try {
-      const inv = await apiPost<{ invoiceNumber: string; advanceApplied?: number }>('/api/purchases', {
+      const payload = {
         supplierId: Number(supplierId),
         supplierBillNo: supplierBillNo.trim() || undefined,
         companyAddress: companyAddress.trim(),
@@ -255,23 +337,31 @@ export function PurchaseInvoiceModal() {
           ratePerKg: Number(r.ratePerKg),
           taxPercent: withTax ? Number(r.taxPercent) || 0 : 0,
         })),
-      });
+      };
+      const inv =
+        isEdit && editingInvoice
+          ? await apiPut<{ invoiceNumber: string; advanceApplied?: number }>(
+              `/api/purchases/${editingInvoice.id}`,
+              payload
+            )
+          : await apiPost<{ invoiceNumber: string; advanceApplied?: number }>('/api/purchases', payload);
       triggerRefresh();
       const advUsed = round2(inv.advanceApplied || 0);
+      const verb = isEdit ? 'updated' : 'saved';
       if (advUsed > 0 && effectivePaidNow > 0) {
         showToast(
-          `Purchase Invoice ${inv.invoiceNumber} saved • Advance ${formatINR(advUsed)} deducted & Paid ${formatINR(effectivePaidNow)}`
+          `Purchase Invoice ${inv.invoiceNumber} ${verb} • Advance ${formatINR(advUsed)} deducted & Paid ${formatINR(effectivePaidNow)}`
         );
       } else if (advUsed > 0) {
         showToast(
-          `Purchase Invoice ${inv.invoiceNumber} saved • ${formatINR(advUsed)} Supplier Advance deducted`
+          `Purchase Invoice ${inv.invoiceNumber} ${verb} • ${formatINR(advUsed)} Supplier Advance deducted`
         );
       } else if (effectivePaidNow > 0) {
         showToast(
-          `Purchase Invoice ${inv.invoiceNumber} saved • Paid ${formatINR(effectivePaidNow)}`
+          `Purchase Invoice ${inv.invoiceNumber} ${verb} • Paid ${formatINR(effectivePaidNow)}`
         );
       } else {
-        showToast(`Purchase Invoice ${inv.invoiceNumber} saved & stock updated`);
+        showToast(`Purchase Invoice ${inv.invoiceNumber} ${verb} & stock updated`);
       }
       closeModal();
     } catch (err) {
@@ -285,13 +375,21 @@ export function PurchaseInvoiceModal() {
     <ModalShell
       open={open}
       onClose={closeModal}
-      title="New Purchase Invoice (Stock-In)"
-      subtitle="Increases inventory stock (weighted avg cost) & credits Supplier Payable"
+      title={
+        isEdit && editingInvoice
+          ? `Edit Purchase Invoice ${editingInvoice.invoiceNumber}`
+          : 'New Purchase Invoice (Stock-In)'
+      }
+      subtitle={
+        isEdit
+          ? 'Editable within 24 hours of creation • Automatically reverses & recalculates stock, payments, advance & ledger'
+          : 'Increases inventory stock (weighted avg cost) & credits Supplier Payable'
+      }
       variant="modal"
       size="2xl"
       error={error}
       loading={loading}
-      submitLabel="Save Purchase Invoice"
+      submitLabel={isEdit ? 'Save Purchase Changes' : 'Save Purchase Invoice'}
       onSubmit={handleSubmit}
       footerExtra={`Grand Total: ${formatINR(totals.grandTotal)}`}
     >

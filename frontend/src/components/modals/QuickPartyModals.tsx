@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
-import { apiPost } from '@/lib/api';
+import { apiPost, apiPut } from '@/lib/api';
 import { useApp } from '@/context/AppContext';
 
 export function QuickProductModal() {
@@ -153,8 +153,9 @@ export function QuickProductModal() {
 }
 
 export function QuickSupplierModal() {
-  const { activeModal, closeModal, triggerRefresh, showToast } = useApp();
-  const open = activeModal === 'NEW_SUPPLIER';
+  const { activeModal, modalPayload, closeModal, triggerRefresh, showToast } = useApp();
+  const isEdit = activeModal === 'EDIT_SUPPLIER' && Boolean(modalPayload.supplierData);
+  const open = activeModal === 'NEW_SUPPLIER' || activeModal === 'EDIT_SUPPLIER';
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -165,15 +166,22 @@ export function QuickSupplierModal() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    setError(null);
+    if (isEdit && modalPayload.supplierData) {
+      setName(modalPayload.supplierData.name || '');
+      setPhone(modalPayload.supplierData.phone || '');
+      setGstin(modalPayload.supplierData.gstin || '');
+      setAddress(modalPayload.supplierData.address || '');
+      setOpeningBalance('0');
+    } else {
       setName('');
       setPhone('');
       setGstin('');
       setAddress('');
       setOpeningBalance('0');
-      setError(null);
     }
-  }, [open]);
+  }, [open, isEdit, modalPayload.supplierData]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -184,18 +192,29 @@ export function QuickSupplierModal() {
     setLoading(true);
     setError(null);
     try {
-      await apiPost('/api/suppliers', {
-        name: name.trim(),
-        phone: phone.trim() || undefined,
-        gstin: gstin.trim() || undefined,
-        address: address.trim() || undefined,
-        openingBalance: Number(openingBalance) || 0,
-      });
-      triggerRefresh();
-      showToast(`Added supplier "${name.trim()}"`);
+      if (isEdit && modalPayload.supplierData) {
+        await apiPut(`/api/suppliers/${modalPayload.supplierData.id}`, {
+          name: name.trim(),
+          phone: phone.trim() || null,
+          gstin: gstin.trim() || null,
+          address: address.trim() || null,
+        });
+        triggerRefresh();
+        showToast(`Updated supplier "${name.trim()}"`);
+      } else {
+        await apiPost('/api/suppliers', {
+          name: name.trim(),
+          phone: phone.trim() || undefined,
+          gstin: gstin.trim() || undefined,
+          address: address.trim() || undefined,
+          openingBalance: Number(openingBalance) || 0,
+        });
+        triggerRefresh();
+        showToast(`Added supplier "${name.trim()}"`);
+      }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create supplier');
+      setError(err instanceof Error ? err.message : 'Failed to save supplier');
     } finally {
       setLoading(false);
     }
@@ -205,12 +224,16 @@ export function QuickSupplierModal() {
     <ModalShell
       open={open}
       onClose={closeModal}
-      title="Add New Supplier"
-      subtitle="Add a spice estate, auctioneer, or wholesale vendor"
+      title={isEdit ? 'Edit Supplier Details' : 'Add New Supplier'}
+      subtitle={
+        isEdit
+          ? 'Update supplier name, contact phone, GSTIN, or address'
+          : 'Add a spice estate, auctioneer, or wholesale vendor'
+      }
       size="md"
       error={error}
       loading={loading}
-      submitLabel="Save Supplier"
+      submitLabel={isEdit ? 'Update Supplier' : 'Save Supplier'}
       onSubmit={handleSubmit}
     >
       <div>
@@ -257,24 +280,27 @@ export function QuickSupplierModal() {
           className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
         />
       </div>
-      <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">Opening Payable Balance (₹)</label>
-        <input
-          type="number"
-          step="0.01"
-          min="0"
-          value={openingBalance}
-          onChange={(e) => setOpeningBalance(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
-        />
-      </div>
+      {!isEdit && (
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Opening Payable Balance (₹)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={openingBalance}
+            onChange={(e) => setOpeningBalance(e.target.value)}
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
+          />
+        </div>
+      )}
     </ModalShell>
   );
 }
 
 export function QuickCustomerModal() {
-  const { activeModal, closeModal, triggerRefresh, showToast } = useApp();
-  const open = activeModal === 'NEW_CUSTOMER';
+  const { activeModal, modalPayload, closeModal, triggerRefresh, showToast } = useApp();
+  const isEdit = activeModal === 'EDIT_CUSTOMER' && Boolean(modalPayload.customerData);
+  const open = activeModal === 'NEW_CUSTOMER' || activeModal === 'EDIT_CUSTOMER';
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -286,16 +312,24 @@ export function QuickCustomerModal() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    setError(null);
+    if (isEdit && modalPayload.customerData) {
+      setName(modalPayload.customerData.name || '');
+      setPhone(modalPayload.customerData.phone || '');
+      setGstin(modalPayload.customerData.gstin || '');
+      setBillingAddress(modalPayload.customerData.billingAddress || '');
+      setShippingAddress(modalPayload.customerData.shippingAddress || '');
+      setOpeningBalance('0');
+    } else {
       setName('');
       setPhone('');
       setGstin('');
       setBillingAddress('');
       setShippingAddress('');
       setOpeningBalance('0');
-      setError(null);
     }
-  }, [open]);
+  }, [open, isEdit, modalPayload.customerData]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -306,19 +340,31 @@ export function QuickCustomerModal() {
     setLoading(true);
     setError(null);
     try {
-      await apiPost('/api/customers', {
-        name: name.trim(),
-        phone: phone.trim() || undefined,
-        gstin: gstin.trim() || undefined,
-        billingAddress: billingAddress.trim() || undefined,
-        shippingAddress: shippingAddress.trim() || billingAddress.trim() || undefined,
-        openingBalance: Number(openingBalance) || 0,
-      });
-      triggerRefresh();
-      showToast(`Added customer "${name.trim()}"`);
+      if (isEdit && modalPayload.customerData) {
+        await apiPut(`/api/customers/${modalPayload.customerData.id}`, {
+          name: name.trim(),
+          phone: phone.trim() || null,
+          gstin: gstin.trim() || null,
+          billingAddress: billingAddress.trim() || null,
+          shippingAddress: shippingAddress.trim() || billingAddress.trim() || null,
+        });
+        triggerRefresh();
+        showToast(`Updated customer "${name.trim()}"`);
+      } else {
+        await apiPost('/api/customers', {
+          name: name.trim(),
+          phone: phone.trim() || undefined,
+          gstin: gstin.trim() || undefined,
+          billingAddress: billingAddress.trim() || undefined,
+          shippingAddress: shippingAddress.trim() || billingAddress.trim() || undefined,
+          openingBalance: Number(openingBalance) || 0,
+        });
+        triggerRefresh();
+        showToast(`Added customer "${name.trim()}"`);
+      }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create customer');
+      setError(err instanceof Error ? err.message : 'Failed to save customer');
     } finally {
       setLoading(false);
     }
@@ -328,12 +374,16 @@ export function QuickCustomerModal() {
     <ModalShell
       open={open}
       onClose={closeModal}
-      title="Add New Customer"
-      subtitle="Add a wholesale buyer, exporter, or retail customer"
+      title={isEdit ? 'Edit Customer Details' : 'Add New Customer'}
+      subtitle={
+        isEdit
+          ? 'Update customer name, phone, GSTIN, billing or shipping address'
+          : 'Add a wholesale buyer, exporter, or retail customer'
+      }
       size="md"
       error={error}
       loading={loading}
-      submitLabel="Save Customer"
+      submitLabel={isEdit ? 'Update Customer' : 'Save Customer'}
       onSubmit={handleSubmit}
     >
       <div>
@@ -390,17 +440,19 @@ export function QuickCustomerModal() {
           className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
         />
       </div>
-      <div>
-        <label className="block text-xs font-medium text-slate-700 mb-1">Opening Receivable Balance (₹)</label>
-        <input
-          type="number"
-          step="0.01"
-          min="0"
-          value={openingBalance}
-          onChange={(e) => setOpeningBalance(e.target.value)}
-          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
-        />
-      </div>
+      {!isEdit && (
+        <div>
+          <label className="block text-xs font-medium text-slate-700 mb-1">Opening Receivable Balance (₹)</label>
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={openingBalance}
+            onChange={(e) => setOpeningBalance(e.target.value)}
+            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
+          />
+        </div>
+      )}
     </ModalShell>
   );
 }

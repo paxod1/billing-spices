@@ -37,6 +37,7 @@ export function LotSelectorModal({
   open,
   targets,
   submitMode,
+  excludeSalesInvoiceId,
   onClose,
   onApply,
   onSkipAuto,
@@ -44,6 +45,7 @@ export function LotSelectorModal({
   open: boolean;
   targets: LotSelectionTarget[];
   submitMode: 'APPLY_ONLY' | 'SUBMIT_SALE';
+  excludeSalesInvoiceId?: number;
   onClose: () => void;
   onApply: (
     allocationsByRow: Record<
@@ -72,9 +74,12 @@ export function LotSelectorModal({
     setError(null);
 
     const uniqueProductIds = Array.from(new Set(targets.map((t) => t.productId)));
+    const excludeQuery = excludeSalesInvoiceId
+      ? `?excludeSalesInvoiceId=${excludeSalesInvoiceId}`
+      : '';
     Promise.all(
       uniqueProductIds.map((pid) =>
-        apiGet<LotDataResponse>(`/api/products/${pid}/available-lots`).then((res) => ({
+        apiGet<LotDataResponse>(`/api/products/${pid}/available-lots${excludeQuery}`).then((res) => ({
           pid,
           lots: res.lots,
         }))

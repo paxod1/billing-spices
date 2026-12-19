@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Users, Printer, ArrowDownLeft } from 'lucide-react';
+import { Plus, Search, Users, Printer, ArrowDownLeft, Pencil } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
@@ -13,6 +13,7 @@ interface CustomerSummary {
   name: string;
   phone?: string | null;
   billingAddress?: string | null;
+  shippingAddress?: string | null;
   gstin?: string | null;
   openingBalance: number;
   invoiceCount: number;
@@ -151,19 +152,20 @@ export default function CustomersPage() {
                 <th className="text-right px-3 py-2.5 font-semibold">Invoices</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Total Billed</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Received</th>
-                <th className="text-right px-4 py-2.5 font-semibold">Balance Due</th>
+                <th className="text-right px-3 py-2.5 font-semibold">Balance Due</th>
+                <th className="text-right px-4 py-2.5 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     Loading customers...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     No customers found.
                   </td>
                 </tr>
@@ -188,8 +190,32 @@ export default function CustomersPage() {
                     <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
                       {formatINR(c.totalReceived)}
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-bold text-rose-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-rose-700">
                       {formatINR(c.balanceDue)}
+                    </td>
+                    <td
+                      className="px-4 py-2.5 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openModal('EDIT_CUSTOMER', {
+                            customerData: {
+                              id: c.id,
+                              name: c.name,
+                              phone: c.phone,
+                              gstin: c.gstin,
+                              billingAddress: c.billingAddress,
+                              shippingAddress: c.shippingAddress,
+                            },
+                          })
+                        }
+                        className="p-1.5 text-slate-500 hover:text-[#43682F] hover:bg-[#F4F9F1] rounded inline-flex items-center"
+                        title="Edit Customer Details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -248,6 +274,24 @@ export default function CustomersPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
                 >
                   + New Sale
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openModal('EDIT_CUSTOMER', {
+                      customerData: {
+                        id: detail.customer.id,
+                        name: detail.customer.name,
+                        phone: detail.customer.phone,
+                        gstin: detail.customer.gstin,
+                        billingAddress: detail.customer.billingAddress,
+                        shippingAddress: detail.customer.shippingAddress,
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Edit Customer
                 </button>
               </div>
               <button

@@ -244,3 +244,82 @@ export async function postJournalEntry(
 
   return entry;
 }
+
+export const INVOICE_MODIFY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function assertWithin24Hours(createdAt: Date, documentLabel: string) {
+  const ageMs = Date.now() - createdAt.getTime();
+  if (ageMs > INVOICE_MODIFY_WINDOW_MS) {
+    throw new Error(
+      `${documentLabel} is older than 24 hours and is locked from editing or deleting.`
+    );
+  }
+}
+
+export async function postJournalReversalsByRefs(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  refs: Array<{ referenceType: string; referenceId: string; reversalType: string }>,
+  descriptionPrefix: string,
+  reversalDate: Date = new Date()
+) {
+  for (const ref of refs) {
+    const lastReversal = await tx.journalEntry.findFirst({
+      where: {
+        userId,
+        referenceType: ref.reversalType,
+        referenceId: ref.referenceId,
+      },
+      orderBy: { id: 'desc' },
+      select: { id: true },
+    });
+
+    const entries = await tx.journalEntry.findMany({
+      where: {
+        userId,
+        referenceType: ref.referenceType,
+        referenceId: ref.referenceId,
+        ...(lastReversal ? { id: { gt: lastReversal.id } } : {}),
+      },
+      include: {
+        lines: { include: { account: true } },
+      },
+      orderBy: { id: 'asc' },
+    });
+
+    for (const orig of entries) {
+      if (!orig.lines.length) continue;
+      await postJournalEntry(tx, userId, {
+        date: reversalDate,
+        referenceType: ref.reversalType,
+        referenceId: ref.referenceId,
+        description: `${descriptionPrefix} — Reversal of ${orig.voucherNumber} (${orig.description})`,
+        lines: orig.lines.map((l) => ({
+          accountId: l.accountId,
+          debit: l.credit,
+          credit: l.debit,
+          narration: `Reversal: ${l.narration || orig.description}`,
+        })),
+      });
+    }
+  }
+}
+
+export async function recomputeProductAvgCostFromLots(
+  tx: Prisma.TransactionClient,
+  productId: number,
+  currentStockKg: number,
+  fallbackAvgCost = 0
+): Promise<number> {
+  if (currentStockKg <= 0.0001) return 0;
+  const survivingLots = await tx.purchaseItem.findMany({
+    where: { productId, remainingQtyKg: { gt: 0.0001 } },
+    select: { remainingQtyKg: true, ratePerKg: true },
+  });
+  const totalLotKg = survivingLots.reduce((s, l) => s + l.remainingQtyKg, 0);
+  const totalLotValue = survivingLots.reduce((s, l) => s + l.remainingQtyKg * l.ratePerKg, 0);
+  if (totalLotKg > 0.0001) {
+    return Math.round((totalLotValue / totalLotKg) * 10000) / 10000;
+  }
+  return Math.max(0, fallbackAvgCost);
+}

@@ -231,24 +231,78 @@ export async function getProductStockDetail(userId: number, productId: number) {
   };
 }
 
-export async function getAvailableLotsForProduct(userId: number, productId: number) {
+export async function getAvailableLotsForProduct(
+  userId: number,
+  productId: number,
+  excludeSalesInvoiceId?: number
+) {
   const detail = await getProductStockDetail(userId, productId);
   if (!detail) return null;
+
+  if (!excludeSalesInvoiceId) {
+    return {
+      product: detail.product,
+      valuation: detail.valuation,
+      lots: detail.activeStockLots.map((l) => ({
+        purchaseItemId: l.purchaseItemId,
+        purchaseInvoiceId: l.purchaseInvoiceId,
+        invoiceNumber: l.invoiceNumber,
+        supplierBillNo: l.supplierBillNo,
+        invoiceDate: l.invoiceDate,
+        supplierName: l.supplierName,
+        purchasedQtyKg: l.purchasedQtyKg,
+        remainingQtyKg: l.qtyInStockKg,
+        ratePerKg: l.ratePerKg,
+        remainingValue: l.lotValueInStock,
+      })),
+    };
+  }
+
+  // When editing an existing sales invoice, include the quantities currently allocated to it
+  const heldAllocs = await prisma.salesItemLot.findMany({
+    where: {
+      salesItem: {
+        salesInvoiceId: excludeSalesInvoiceId,
+        productId,
+        salesInvoice: { userId },
+      },
+    },
+    select: { purchaseItemId: true, qtyKg: true },
+  });
+
+  const heldMap = new Map<number, number>();
+  let totalHeldKg = 0;
+  for (const h of heldAllocs) {
+    heldMap.set(h.purchaseItemId, (heldMap.get(h.purchaseItemId) || 0) + h.qtyKg);
+    totalHeldKg += h.qtyKg;
+  }
+
+  const adjustedLots = detail.purchaseHistory
+    .map((h) => {
+      const heldQty = heldMap.get(h.purchaseItemId) || 0;
+      const adjustedRem = Math.round((h.qtyInStockKg + heldQty) * 10000) / 10000;
+      return {
+        purchaseItemId: h.purchaseItemId,
+        purchaseInvoiceId: h.purchaseInvoiceId,
+        invoiceNumber: h.invoiceNumber,
+        supplierBillNo: h.supplierBillNo,
+        invoiceDate: h.invoiceDate,
+        supplierName: h.supplierName,
+        purchasedQtyKg: h.purchasedQtyKg,
+        remainingQtyKg: adjustedRem,
+        ratePerKg: h.ratePerKg,
+        remainingValue: round2(adjustedRem * h.ratePerKg),
+      };
+    })
+    .filter((l) => l.remainingQtyKg > 0.0001);
+
   return {
-    product: detail.product,
+    product: {
+      ...detail.product,
+      stockQty: Math.round((detail.product.stockQty + totalHeldKg) * 10000) / 10000,
+    },
     valuation: detail.valuation,
-    lots: detail.activeStockLots.map((l) => ({
-      purchaseItemId: l.purchaseItemId,
-      purchaseInvoiceId: l.purchaseInvoiceId,
-      invoiceNumber: l.invoiceNumber,
-      supplierBillNo: l.supplierBillNo,
-      invoiceDate: l.invoiceDate,
-      supplierName: l.supplierName,
-      purchasedQtyKg: l.purchasedQtyKg,
-      remainingQtyKg: l.qtyInStockKg,
-      ratePerKg: l.ratePerKg,
-      remainingValue: l.lotValueInStock,
-    })),
+    lots: adjustedLots,
   };
 }
 

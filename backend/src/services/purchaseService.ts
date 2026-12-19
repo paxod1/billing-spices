@@ -1,9 +1,13 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import {
   ACCOUNT_CODES,
+  assertWithin24Hours,
   convertToKg,
   generateNextNumber,
   postJournalEntry,
+  postJournalReversalsByRefs,
+  recomputeProductAvgCostFromLots,
   round2,
 } from '../utils/accounting';
 import { getBrandConfig } from '../utils/brand';
@@ -31,277 +35,459 @@ export interface CreatePurchaseInvoiceInput {
   items: PurchaseItemInput[];
 }
 
+async function applyPurchaseInvoiceInTx(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  input: CreatePurchaseInvoiceInput,
+  existing?: { id: number; invoiceNumber: string }
+) {
+  const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId, userId } });
+  if (!supplier) throw new Error('Selected supplier does not exist.');
+
+  const company = await tx.companySetting.findUnique({ where: { userId } });
+  const brand = getBrandConfig();
+  const companyAddress =
+    input.companyAddress?.trim() ||
+    company?.address ||
+    `${brand.companyName}, ${brand.address}`;
+
+  let subtotal = 0;
+  let totalTax = 0;
+
+  const preparedItems: Array<{
+    productId: number;
+    unit: string;
+    enteredQty: number;
+    qtyKg: number;
+    ratePerKg: number;
+    taxPercent: number;
+    taxAmount: number;
+    lineTotal: number;
+    lineSubtotal: number;
+  }> = [];
+
+  for (const item of input.items) {
+    if (item.qty <= 0 || item.ratePerKg <= 0) {
+      throw new Error('Quantity and rate must be greater than zero.');
+    }
+
+    const product = await tx.product.findFirst({ where: { id: item.productId, userId } });
+    if (!product) throw new Error(`Product ID ${item.productId} not found.`);
+
+    const qtyKg = convertToKg(item.unit || 'KG', item.qty, product.bagWeightKg);
+    const lineSubtotal = round2(qtyKg * item.ratePerKg);
+    const taxPercent = input.withTax ? Math.max(0, item.taxPercent ?? product.defaultTaxRate ?? 5) : 0;
+    const taxAmount = input.withTax ? round2((lineSubtotal * taxPercent) / 100) : 0;
+    const lineTotal = round2(lineSubtotal + taxAmount);
+
+    subtotal = round2(subtotal + lineSubtotal);
+    totalTax = round2(totalTax + taxAmount);
+
+    preparedItems.push({
+      productId: product.id,
+      unit: item.unit || 'KG',
+      enteredQty: item.qty,
+      qtyKg,
+      ratePerKg: round2(item.ratePerKg),
+      taxPercent,
+      taxAmount,
+      lineTotal,
+      lineSubtotal,
+    });
+
+    const existingStock = Math.max(0, product.stockQty);
+    const existingValue = existingStock * product.avgCost;
+    const newStock = Math.round((existingStock + qtyKg) * 10000) / 10000;
+    const newAvgCost =
+      newStock > 0
+        ? Math.round(((existingValue + lineSubtotal) / newStock) * 10000) / 10000
+        : item.ratePerKg;
+
+    await tx.product.update({
+      where: { id: product.id },
+      data: {
+        stockQty: newStock,
+        avgCost: newAvgCost,
+      },
+    });
+  }
+
+  const totalAmount = round2(subtotal + totalTax);
+  const availableAdvance = round2(Math.max(0, supplier.advanceBalance || 0));
+  const advanceApplied = round2(Math.min(availableAdvance, totalAmount));
+  const remainingAfterAdvance = round2(Math.max(0, totalAmount - advanceApplied));
+
+  const requestedPaid = round2(Math.max(0, input.paidNow || 0));
+  if (requestedPaid > remainingAfterAdvance + 0.01) {
+    throw new Error(
+      `Pay now amount ₹${requestedPaid} exceeds net payable balance ₹${remainingAfterAdvance} after ₹${advanceApplied} advance credit.`
+    );
+  }
+  const actualPaidNow =
+    requestedPaid > 0 ? Math.min(requestedPaid, remainingAfterAdvance) : 0;
+  const totalPaid = round2(advanceApplied + actualPaidNow);
+  const balanceDue = round2(Math.max(0, totalAmount - totalPaid));
+  const invoiceStatus =
+    balanceDue <= 0.005 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID';
+
+  let cashAccount: { id: number; code: string; name: string; balance: number } | null = null;
+  if (actualPaidNow > 0) {
+    cashAccount = await tx.account.findUnique({
+      where: {
+        userId_code: {
+          userId,
+          code: input.paymentAccountCode || ACCOUNT_CODES.CASH_IN_HAND,
+        },
+      },
+    });
+    if (!cashAccount) throw new Error('Payment account not found.');
+    if (cashAccount.balance + 0.005 < actualPaidNow) {
+      throw new Error(
+        `Insufficient balance in ${cashAccount.name} (Available: ₹${round2(cashAccount.balance).toLocaleString('en-IN')}, Needed: ₹${actualPaidNow.toLocaleString('en-IN')}). Please add Cash/Capital first or save as Unpaid.`
+      );
+    }
+  }
+
+  const invoiceNumber =
+    existing?.invoiceNumber ||
+    (await generateNextNumber(tx, userId, 'PUR', 'purchaseInvoice', 'invoiceNumber'));
+
+  const itemCreateData = preparedItems.map((i) => ({
+    productId: i.productId,
+    unit: i.unit,
+    enteredQty: i.enteredQty,
+    qtyKg: i.qtyKg,
+    remainingQtyKg: i.qtyKg,
+    ratePerKg: i.ratePerKg,
+    taxPercent: i.taxPercent,
+    taxAmount: i.taxAmount,
+    lineTotal: i.lineTotal,
+  }));
+
+  const invoice = existing
+    ? await tx.purchaseInvoice.update({
+        where: { id: existing.id },
+        data: {
+          supplierBillNo: input.supplierBillNo?.trim() || null,
+          supplierId: supplier.id,
+          companyAddress,
+          supplierAddress: input.supplierAddress?.trim() || supplier.address || null,
+          invoiceDate: input.invoiceDate,
+          withTax: input.withTax,
+          taxType: input.taxType || 'CGST_SGST',
+          subtotal,
+          taxAmount: totalTax,
+          totalAmount,
+          advanceApplied,
+          paidAmount: totalPaid,
+          balanceDue,
+          status: invoiceStatus,
+          notes: input.notes?.trim() || null,
+          items: { create: itemCreateData },
+        },
+        include: {
+          supplier: true,
+          items: { include: { product: true } },
+          payments: { include: { account: true } },
+        },
+      })
+    : await tx.purchaseInvoice.create({
+        data: {
+          userId,
+          invoiceNumber,
+          supplierBillNo: input.supplierBillNo?.trim() || null,
+          supplierId: supplier.id,
+          companyAddress,
+          supplierAddress: input.supplierAddress?.trim() || supplier.address || null,
+          invoiceDate: input.invoiceDate,
+          withTax: input.withTax,
+          taxType: input.taxType || 'CGST_SGST',
+          subtotal,
+          taxAmount: totalTax,
+          totalAmount,
+          advanceApplied,
+          paidAmount: totalPaid,
+          balanceDue,
+          status: invoiceStatus,
+          notes: input.notes?.trim() || null,
+          items: { create: itemCreateData },
+        },
+        include: {
+          supplier: true,
+          items: { include: { product: true } },
+          payments: { include: { account: true } },
+        },
+      });
+
+  const journalLines = [
+    {
+      accountCode: ACCOUNT_CODES.INVENTORY_ASSET,
+      debit: subtotal,
+      narration: `Spice stock purchased — ${invoiceNumber}`,
+    },
+    ...(totalTax > 0
+      ? [
+          {
+            accountCode: ACCOUNT_CODES.INPUT_GST_RECEIVABLE,
+            debit: totalTax,
+            narration: `Input GST (${input.taxType || 'CGST_SGST'}) on ${invoiceNumber}`,
+          },
+        ]
+      : []),
+    {
+      accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
+      credit: totalAmount,
+      narration: `Payable to ${supplier.name} — ${invoiceNumber}`,
+    },
+  ];
+
+  await postJournalEntry(tx, userId, {
+    date: input.invoiceDate,
+    referenceType: 'PURCHASE',
+    referenceId: invoiceNumber,
+    description: `${existing ? 'Updated ' : ''}Purchase Invoice ${invoiceNumber} from ${supplier.name}`,
+    lines: journalLines,
+  });
+
+  if (advanceApplied > 0) {
+    await tx.account.upsert({
+      where: { userId_code: { userId, code: ACCOUNT_CODES.SUPPLIER_ADVANCES } },
+      update: {},
+      create: {
+        userId,
+        code: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+        name: 'Supplier Advances',
+        type: 'ASSET',
+        normalBalance: 'DEBIT',
+        isSystem: true,
+        balance: 0,
+      },
+    });
+
+    await tx.supplier.update({
+      where: { id: supplier.id },
+      data: {
+        advanceBalance: round2(Math.max(0, availableAdvance - advanceApplied)),
+      },
+    });
+
+    await postJournalEntry(tx, userId, {
+      date: input.invoiceDate,
+      referenceType: 'ADVANCE_APPLIED',
+      referenceId: invoiceNumber,
+      description: `Applied Supplier Advance (${supplier.name}) to ${invoiceNumber}`,
+      lines: [
+        {
+          accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
+          debit: advanceApplied,
+          narration: `Advance adjusted against ${invoiceNumber}`,
+        },
+        {
+          accountCode: ACCOUNT_CODES.SUPPLIER_ADVANCES,
+          credit: advanceApplied,
+          narration: `Supplier advance used on ${invoiceNumber}`,
+        },
+      ],
+    });
+  }
+
+  if (actualPaidNow > 0 && cashAccount) {
+    const paymentNumber = await generateNextNumber(
+      tx,
+      userId,
+      'PAY',
+      'purchasePayment',
+      'paymentNumber'
+    );
+    const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
+
+    await tx.purchasePayment.create({
+      data: {
+        userId,
+        paymentNumber,
+        supplierId: supplier.id,
+        purchaseInvoiceId: invoice.id,
+        accountId: cashAccount.id,
+        paymentDate: input.invoiceDate,
+        amount: actualPaidNow,
+        paymentMode,
+        notes: input.paymentNotes?.trim() || `Paid with invoice ${invoiceNumber}`,
+      },
+    });
+
+    await postJournalEntry(tx, userId, {
+      date: input.invoiceDate,
+      referenceType: 'PURCHASE_PAYMENT',
+      referenceId: paymentNumber,
+      description: `Vendor Payment ${paymentNumber} to ${supplier.name} for ${invoiceNumber}`,
+      lines: [
+        {
+          accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
+          debit: actualPaidNow,
+          narration: `Settled ${invoiceNumber} (${supplier.name})`,
+        },
+        {
+          accountCode: cashAccount.code,
+          credit: actualPaidNow,
+          narration: `Paid via ${cashAccount.name} — ${paymentNumber}`,
+        },
+      ],
+    });
+  }
+
+  return invoice;
+}
+
+async function reversePurchaseInvoiceImpact(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  invoiceId: number,
+  actionLabel: string
+) {
+  const existing = await tx.purchaseInvoice.findFirst({
+    where: { id: invoiceId, userId, isInternalSort: false },
+    include: {
+      supplier: true,
+      items: { include: { product: true, salesLots: true } },
+      payments: { include: { account: true } },
+    },
+  });
+
+  if (!existing) {
+    throw new Error('Purchase invoice not found.');
+  }
+
+  assertWithin24Hours(existing.createdAt, `Purchase Invoice ${existing.invoiceNumber}`);
+
+  for (const item of existing.items) {
+    const consumedKg = Math.max(0, round2(item.qtyKg - item.remainingQtyKg));
+    if (item.salesLots.length > 0 || item.remainingQtyKg < item.qtyKg - 0.0001) {
+      throw new Error(
+        `Cannot modify ${existing.invoiceNumber}: ${item.product.name} (${consumedKg} KG) has already been sold or sorted. Delete or edit the dependent sale first.`
+      );
+    }
+  }
+
+  // Delete purchase items first so recomputeProductAvgCostFromLots excludes this invoice's lots
+  await tx.purchaseItem.deleteMany({ where: { purchaseInvoiceId: existing.id } });
+
+  for (const item of existing.items) {
+    const product = await tx.product.findFirst({ where: { id: item.productId, userId } });
+    if (!product) continue;
+    if (product.stockQty + 0.0001 < item.qtyKg) {
+      throw new Error(
+        `Cannot reverse ${existing.invoiceNumber}: current stock for ${product.name} (${product.stockQty} KG) is less than purchased quantity (${item.qtyKg} KG).`
+      );
+    }
+    const newStock = Math.max(0, Math.round((product.stockQty - item.qtyKg) * 10000) / 10000);
+    const newAvgCost = await recomputeProductAvgCostFromLots(
+      tx,
+      product.id,
+      newStock,
+      product.avgCost
+    );
+    await tx.product.update({
+      where: { id: product.id },
+      data: { stockQty: newStock, avgCost: newAvgCost },
+    });
+  }
+
+  if (existing.advanceApplied > 0 && existing.supplierId) {
+    await tx.supplier.update({
+      where: { id: existing.supplierId },
+      data: { advanceBalance: { increment: round2(existing.advanceApplied) } },
+    });
+  }
+
+  const journalRefs: Array<{ referenceType: string; referenceId: string; reversalType: string }> = [
+    {
+      referenceType: 'PURCHASE',
+      referenceId: existing.invoiceNumber,
+      reversalType: 'PURCHASE_REVERSAL',
+    },
+  ];
+  if (existing.advanceApplied > 0) {
+    journalRefs.push({
+      referenceType: 'ADVANCE_APPLIED',
+      referenceId: existing.invoiceNumber,
+      reversalType: 'ADVANCE_REVERSAL',
+    });
+  }
+  for (const pay of existing.payments) {
+    journalRefs.push({
+      referenceType: 'PURCHASE_PAYMENT',
+      referenceId: pay.paymentNumber,
+      reversalType: 'PURCHASE_PAYMENT_REVERSAL',
+    });
+  }
+
+  await postJournalReversalsByRefs(
+    tx,
+    userId,
+    journalRefs,
+    `${actionLabel} ${existing.invoiceNumber}`,
+    new Date()
+  );
+
+  if (existing.payments.length > 0) {
+    await tx.purchasePayment.deleteMany({
+      where: { purchaseInvoiceId: existing.id, userId },
+    });
+  }
+
+  return existing;
+}
+
 export async function createPurchaseInvoice(userId: number, input: CreatePurchaseInvoiceInput) {
   if (!input.items || input.items.length === 0) {
     throw new Error('At least one line item is required.');
   }
 
   return prisma.$transaction(async (tx) => {
-    const supplier = await tx.supplier.findFirst({ where: { id: input.supplierId, userId } });
-    if (!supplier) throw new Error('Selected supplier does not exist.');
+    return applyPurchaseInvoiceInTx(tx, userId, input);
+  });
+}
 
-    const company = await tx.companySetting.findUnique({ where: { userId } });
-    const brand = getBrandConfig();
-    const companyAddress =
-      input.companyAddress?.trim() ||
-      company?.address ||
-      `${brand.companyName}, ${brand.address}`;
+export async function updatePurchaseInvoice(
+  userId: number,
+  invoiceId: number,
+  input: CreatePurchaseInvoiceInput
+) {
+  if (!input.items || input.items.length === 0) {
+    throw new Error('At least one line item is required.');
+  }
 
-    let subtotal = 0;
-    let totalTax = 0;
-
-    const preparedItems: Array<{
-      productId: number;
-      unit: string;
-      enteredQty: number;
-      qtyKg: number;
-      ratePerKg: number;
-      taxPercent: number;
-      taxAmount: number;
-      lineTotal: number;
-      lineSubtotal: number;
-    }> = [];
-
-    for (const item of input.items) {
-      if (item.qty <= 0 || item.ratePerKg <= 0) {
-        throw new Error('Quantity and rate must be greater than zero.');
-      }
-
-      const product = await tx.product.findFirst({ where: { id: item.productId, userId } });
-      if (!product) throw new Error(`Product ID ${item.productId} not found.`);
-
-      const qtyKg = convertToKg(item.unit || 'KG', item.qty, product.bagWeightKg);
-      const lineSubtotal = round2(qtyKg * item.ratePerKg);
-      const taxPercent = input.withTax ? Math.max(0, item.taxPercent ?? product.defaultTaxRate ?? 5) : 0;
-      const taxAmount = input.withTax ? round2((lineSubtotal * taxPercent) / 100) : 0;
-      const lineTotal = round2(lineSubtotal + taxAmount);
-
-      subtotal = round2(subtotal + lineSubtotal);
-      totalTax = round2(totalTax + taxAmount);
-
-      preparedItems.push({
-        productId: product.id,
-        unit: item.unit || 'KG',
-        enteredQty: item.qty,
-        qtyKg,
-        ratePerKg: round2(item.ratePerKg),
-        taxPercent,
-        taxAmount,
-        lineTotal,
-        lineSubtotal,
-      });
-
-      const existingStock = Math.max(0, product.stockQty);
-      const existingValue = existingStock * product.avgCost;
-      const newStock = Math.round((existingStock + qtyKg) * 10000) / 10000;
-      const newAvgCost =
-        newStock > 0
-          ? Math.round(((existingValue + lineSubtotal) / newStock) * 10000) / 10000
-          : item.ratePerKg;
-
-      await tx.product.update({
-        where: { id: product.id },
-        data: {
-          stockQty: newStock,
-          avgCost: newAvgCost,
-        },
-      });
-    }
-
-    const totalAmount = round2(subtotal + totalTax);
-    const availableAdvance = round2(Math.max(0, supplier.advanceBalance || 0));
-    const advanceApplied = round2(Math.min(availableAdvance, totalAmount));
-    const remainingAfterAdvance = round2(Math.max(0, totalAmount - advanceApplied));
-
-    const requestedPaid = round2(Math.max(0, input.paidNow || 0));
-    if (requestedPaid > remainingAfterAdvance + 0.01) {
-      throw new Error(
-        `Pay now amount ₹${requestedPaid} exceeds net payable balance ₹${remainingAfterAdvance} after ₹${advanceApplied} advance credit.`
-      );
-    }
-    const actualPaidNow =
-      requestedPaid > 0 ? Math.min(requestedPaid, remainingAfterAdvance) : 0;
-    const totalPaid = round2(advanceApplied + actualPaidNow);
-    const balanceDue = round2(Math.max(0, totalAmount - totalPaid));
-    const invoiceStatus =
-      balanceDue <= 0.005 ? 'PAID' : totalPaid > 0 ? 'PARTIAL' : 'UNPAID';
-
-    let cashAccount: { id: number; code: string; name: string; balance: number } | null = null;
-    if (actualPaidNow > 0) {
-      cashAccount = await tx.account.findUnique({
-        where: {
-          userId_code: {
-            userId,
-            code: input.paymentAccountCode || ACCOUNT_CODES.CASH_IN_HAND,
-          },
-        },
-      });
-      if (!cashAccount) throw new Error('Payment account not found.');
-      if (cashAccount.balance + 0.005 < actualPaidNow) {
-        throw new Error(
-          `Insufficient balance in ${cashAccount.name} (Available: ₹${round2(cashAccount.balance).toLocaleString('en-IN')}, Needed: ₹${actualPaidNow.toLocaleString('en-IN')}). Please add Cash/Capital first or save as Unpaid.`
-        );
-      }
-    }
-
-    const invoiceNumber = await generateNextNumber(tx, userId, 'PUR', 'purchaseInvoice', 'invoiceNumber');
-
-    const invoice = await tx.purchaseInvoice.create({
-      data: {
-        userId,
-        invoiceNumber,
-        supplierBillNo: input.supplierBillNo?.trim() || null,
-        supplierId: supplier.id,
-        companyAddress,
-        supplierAddress: input.supplierAddress?.trim() || supplier.address || null,
-        invoiceDate: input.invoiceDate,
-        withTax: input.withTax,
-        taxType: input.taxType || 'CGST_SGST',
-        subtotal,
-        taxAmount: totalTax,
-        totalAmount,
-        advanceApplied,
-        paidAmount: totalPaid,
-        balanceDue,
-        status: invoiceStatus,
-        notes: input.notes?.trim() || null,
-        items: {
-          create: preparedItems.map((i) => ({
-            productId: i.productId,
-            unit: i.unit,
-            enteredQty: i.enteredQty,
-            qtyKg: i.qtyKg,
-            remainingQtyKg: i.qtyKg,
-            ratePerKg: i.ratePerKg,
-            taxPercent: i.taxPercent,
-            taxAmount: i.taxAmount,
-            lineTotal: i.lineTotal,
-          })),
-        },
-      },
-      include: {
-        supplier: true,
-        items: { include: { product: true } },
-      },
+  return prisma.$transaction(async (tx) => {
+    const existing = await reversePurchaseInvoiceImpact(
+      tx,
+      userId,
+      invoiceId,
+      'Edited Purchase Invoice'
+    );
+    return applyPurchaseInvoiceInTx(tx, userId, input, {
+      id: existing.id,
+      invoiceNumber: existing.invoiceNumber,
     });
+  });
+}
 
-    const journalLines = [
-      {
-        accountCode: ACCOUNT_CODES.INVENTORY_ASSET,
-        debit: subtotal,
-        narration: `Spice stock purchased — ${invoiceNumber}`,
-      },
-      ...(totalTax > 0
-        ? [
-            {
-              accountCode: ACCOUNT_CODES.INPUT_GST_RECEIVABLE,
-              debit: totalTax,
-              narration: `Input GST (${input.taxType || 'CGST_SGST'}) on ${invoiceNumber}`,
-            },
-          ]
-        : []),
-      {
-        accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
-        credit: totalAmount,
-        narration: `Payable to ${supplier.name} — ${invoiceNumber}`,
-      },
-    ];
-
-    await postJournalEntry(tx, userId, {
-      date: input.invoiceDate,
-      referenceType: 'PURCHASE',
-      referenceId: invoiceNumber,
-      description: `Purchase Invoice ${invoiceNumber} from ${supplier.name}`,
-      lines: journalLines,
-    });
-
-    if (advanceApplied > 0) {
-      await tx.account.upsert({
-        where: { userId_code: { userId, code: ACCOUNT_CODES.SUPPLIER_ADVANCES } },
-        update: {},
-        create: {
-          userId,
-          code: ACCOUNT_CODES.SUPPLIER_ADVANCES,
-          name: 'Supplier Advances',
-          type: 'ASSET',
-          normalBalance: 'DEBIT',
-          isSystem: true,
-          balance: 0,
-        },
-      });
-
-      await tx.supplier.update({
-        where: { id: supplier.id },
-        data: {
-          advanceBalance: round2(Math.max(0, availableAdvance - advanceApplied)),
-        },
-      });
-
-      await postJournalEntry(tx, userId, {
-        date: input.invoiceDate,
-        referenceType: 'ADVANCE_APPLIED',
-        referenceId: invoiceNumber,
-        description: `Applied Supplier Advance (${supplier.name}) to ${invoiceNumber}`,
-        lines: [
-          {
-            accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
-            debit: advanceApplied,
-            narration: `Advance adjusted against ${invoiceNumber}`,
-          },
-          {
-            accountCode: ACCOUNT_CODES.SUPPLIER_ADVANCES,
-            credit: advanceApplied,
-            narration: `Supplier advance used on ${invoiceNumber}`,
-          },
-        ],
-      });
-    }
-
-    if (actualPaidNow > 0 && cashAccount) {
-      const paymentNumber = await generateNextNumber(
-        tx,
-        userId,
-        'PAY',
-        'purchasePayment',
-        'paymentNumber'
-      );
-      const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
-
-      await tx.purchasePayment.create({
-        data: {
-          userId,
-          paymentNumber,
-          supplierId: supplier.id,
-          purchaseInvoiceId: invoice.id,
-          accountId: cashAccount.id,
-          paymentDate: input.invoiceDate,
-          amount: actualPaidNow,
-          paymentMode,
-          notes: input.paymentNotes?.trim() || `Paid with invoice ${invoiceNumber}`,
-        },
-      });
-
-      await postJournalEntry(tx, userId, {
-        date: input.invoiceDate,
-        referenceType: 'PURCHASE_PAYMENT',
-        referenceId: paymentNumber,
-        description: `Vendor Payment ${paymentNumber} to ${supplier.name} for ${invoiceNumber}`,
-        lines: [
-          {
-            accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
-            debit: actualPaidNow,
-            narration: `Settled ${invoiceNumber} (${supplier.name})`,
-          },
-          {
-            accountCode: cashAccount.code,
-            credit: actualPaidNow,
-            narration: `Paid via ${cashAccount.name} — ${paymentNumber}`,
-          },
-        ],
-      });
-    }
-
-    return invoice;
+export async function deletePurchaseInvoice(userId: number, invoiceId: number) {
+  return prisma.$transaction(async (tx) => {
+    const existing = await reversePurchaseInvoiceImpact(
+      tx,
+      userId,
+      invoiceId,
+      'Deleted Purchase Invoice'
+    );
+    await tx.purchaseInvoice.delete({ where: { id: existing.id } });
+    return {
+      deleted: true,
+      invoiceNumber: existing.invoiceNumber,
+      reversedTotalAmount: existing.totalAmount,
+      reversedPaidAmount: existing.paidAmount,
+      reversedAdvanceApplied: existing.advanceApplied,
+      reversedPaymentsCount: existing.payments.length,
+    };
   });
 }
 

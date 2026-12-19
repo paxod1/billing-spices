@@ -1,9 +1,9 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Printer, ArrowUpRight, Eye } from 'lucide-react';
-import { apiGet } from '@/lib/api';
-import { formatDate, formatINR } from '@/lib/format';
+import { Plus, Search, Printer, ArrowUpRight, Eye, Pencil, Trash2, Lock } from 'lucide-react';
+import { apiDelete, apiGet } from '@/lib/api';
+import { formatDate, formatINR, isWithin24Hours } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
@@ -22,9 +22,11 @@ interface PurchaseInvoice {
   subtotal: number;
   taxAmount: number;
   totalAmount: number;
+  advanceApplied?: number;
   paidAmount: number;
   balanceDue: number;
   status: string;
+  createdAt: string;
   notes?: string | null;
   supplier: {
     id: number;
@@ -54,20 +56,51 @@ interface PurchaseInvoice {
 }
 
 export default function PurchasesPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, triggerRefresh, showToast } = useApp();
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PurchaseInvoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<PrintableInvoice | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PurchaseInvoice | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   useEffect(() => {
     apiGet<PurchaseInvoice[]>('/api/purchases')
-      .then(setInvoices)
+      .then((rows) => {
+        setInvoices(rows);
+        setSelected((prev) => (prev ? rows.find((r) => r.id === prev.id) || null : null));
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [refreshTick]);
+
+  const handleConfirmDelete = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const res = await apiDelete<{
+        invoiceNumber: string;
+        reversedPaidAmount: number;
+      }>(`/api/purchases/${deleteTarget.id}`);
+      if (selected?.id === deleteTarget.id) setSelected(null);
+      setDeleteTarget(null);
+      triggerRefresh();
+      showToast(
+        res.reversedPaidAmount > 0
+          ? `Deleted ${res.invoiceNumber} • Reversed ${formatINR(res.reversedPaidAmount)}, stock & ledger`
+          : `Deleted ${res.invoiceNumber} & reversed stock & ledger`
+      );
+    } catch (err) {
+      setDeleteError(err instanceof Error ? err.message : 'Failed to delete purchase invoice');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     return invoices.filter((inv) => {
@@ -260,6 +293,29 @@ export default function PurchasesPage() {
                           Pay
                         </button>
                       )}
+                      {isWithin24Hours(inv.createdAt) && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => openModal('EDIT_PURCHASE', { purchaseInvoiceId: inv.id })}
+                            className="p-1 text-slate-500 hover:text-[#43682F] inline-flex items-center"
+                            title="Edit Invoice (within 24h)"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteTarget(inv);
+                            }}
+                            className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
+                            title="Delete & Reverse Invoice (within 24h)"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </>
+                      )}
                       <button
                         type="button"
                         onClick={() => setPrintInvoice(toPrintable(inv))}
@@ -307,7 +363,7 @@ export default function PurchasesPage() {
                   Due: <strong className="text-rose-700">{formatINR(selected.balanceDue)}</strong>
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {selected.balanceDue > 0.005 && (
                   <button
                     type="button"
@@ -324,6 +380,35 @@ export default function PurchasesPage() {
                   >
                     + Pay Supplier
                   </button>
+                )}
+                {isWithin24Hours(selected.createdAt) ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const invId = selected.id;
+                        setSelected(null);
+                        openModal('EDIT_PURCHASE', { purchaseInvoiceId: invId });
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                    >
+                      <Pencil className="w-3.5 h-3.5" /> Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDeleteError(null);
+                        setDeleteTarget(selected);
+                      }}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-100"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> Delete & Reverse
+                    </button>
+                  </>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-500 rounded-lg">
+                    <Lock className="w-3 h-3" /> Locked (&gt;24h)
+                  </span>
                 )}
                 <button
                   type="button"
@@ -408,6 +493,54 @@ export default function PurchasesPage() {
       </ModalShell>
 
       <InvoicePrintModal invoice={printInvoice} onClose={() => setPrintInvoice(null)} />
+
+      {/* 24-Hour Delete & Reverse Confirmation Modal */}
+      <ModalShell
+        open={Boolean(deleteTarget)}
+        onClose={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        title={deleteTarget ? `Delete & Reverse ${deleteTarget.invoiceNumber}?` : ''}
+        subtitle="Allowed within 24 hours of invoice creation • Reverses stock, money & double-entry ledger"
+        size="md"
+        error={deleteError}
+        loading={deleting}
+        submitLabel="Delete & Reverse Invoice"
+        submitVariant="danger"
+        onSubmit={handleConfirmDelete}
+      >
+        {deleteTarget && (
+          <div className="space-y-3 text-xs text-slate-700">
+            <div className="p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-900 space-y-1.5">
+              <p className="font-semibold">This action will automatically reverse:</p>
+              <ul className="list-disc pl-4 space-y-1">
+                <li>
+                  <strong>Supplier:</strong> {deleteTarget.supplier.name} • Invoice Total:{' '}
+                  <strong>{formatINR(deleteTarget.totalAmount)}</strong>
+                </li>
+                <li>
+                  <strong>Stock Added:</strong>{' '}
+                  {deleteTarget.items.map((it) => `${it.product.name} (${it.qtyKg} KG)`).join(', ')}
+                </li>
+                {deleteTarget.paidAmount > 0 && (
+                  <li>
+                    <strong>Payments & Advance:</strong> {formatINR(deleteTarget.paidAmount)} reversed
+                    back to Cash/Bank & Supplier Advance
+                  </li>
+                )}
+                <li>
+                  <strong>Accounting Ledger:</strong> Reversal journal vouchers posted for Accounts
+                  Payable, Inventory Asset, GST & Payments
+                </li>
+              </ul>
+            </div>
+            <p className="text-[11px] text-slate-500">
+              Note: If any stock from this invoice has already been sold or sorted, delete/edit the
+              dependent sale first.
+            </p>
+          </div>
+        )}
+      </ModalShell>
     </div>
   );
 }

@@ -49,3 +49,10 @@ export function convertToKg(unit: string, qty: number, bagWeightKg = 50): number
 export function round2(val: number): number {
   return Math.round((val + Number.EPSILON) * 100) / 100;
 }
+
+export function isWithin24Hours(createdAt?: string | Date | null): boolean {
+  if (!createdAt) return false;
+  const ts = new Date(createdAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return Date.now() - ts <= 24 * 60 * 60 * 1000;
+}

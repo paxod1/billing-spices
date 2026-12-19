@@ -5,7 +5,7 @@ import { Plus, Trash2, UserPlus, AlertTriangle, Layers } from 'lucide-react';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { LotSelectorModal, LotSelectionTarget } from '@/components/modals/LotSelectorModal';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { convertToKg, formatINR, round2, toDateInputValue } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 
@@ -39,13 +39,44 @@ interface SalesLineRow {
   lotsConfirmed?: boolean;
 }
 
+interface EditingSalesInvoice {
+  id: number;
+  invoiceNumber: string;
+  customerId: number;
+  customerAddress?: string | null;
+  invoiceDate: string;
+  withTax: boolean;
+  taxType: string;
+  advanceApplied?: number;
+  paidAmount: number;
+  balanceDue: number;
+  notes?: string | null;
+  items: Array<{
+    productId: number;
+    unit: string;
+    enteredQty: number;
+    qtyKg: number;
+    ratePerKg: number;
+    costPerKg: number;
+    taxPercent: number;
+    lotAllocations?: Array<{ purchaseItemId: number; qtyKg: number }>;
+  }>;
+  payments: Array<{
+    amount: number;
+    isAdvance?: boolean;
+    account?: { code: string };
+  }>;
+}
+
 export function SalesInvoiceModal() {
   const { activeModal, modalPayload, closeModal, triggerRefresh, showToast, cashInHand, bankBalance } =
     useApp();
-  const open = activeModal === 'NEW_SALE';
+  const isEdit = activeModal === 'EDIT_SALE' && Boolean(modalPayload.salesInvoiceId);
+  const open = activeModal === 'NEW_SALE' || activeModal === 'EDIT_SALE';
 
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [rawProducts, setRawProducts] = useState<Product[]>([]);
+  const [editingInvoice, setEditingInvoice] = useState<EditingSalesInvoice | null>(null);
 
   const [customerId, setCustomerId] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
@@ -78,7 +109,10 @@ export function SalesInvoiceModal() {
   const [lotModalTargets, setLotModalTargets] = useState<LotSelectionTarget[]>([]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setEditingInvoice(null);
+      return;
+    }
     setError(null);
     setInvoiceDate(toDateInputValue());
     setWithTax(false);
@@ -90,21 +124,88 @@ export function SalesInvoiceModal() {
     setShowNewCustomer(false);
     setItems([{ productId: '', unit: 'KG', qty: '', ratePerKg: '', taxPercent: '5' }]);
 
-    Promise.all([apiGet<Customer[]>('/api/customers'), apiGet<Product[]>('/api/products')])
-      .then(([custs, prods]) => {
+    const editFetch =
+      isEdit && modalPayload.salesInvoiceId
+        ? apiGet<EditingSalesInvoice>(`/api/sales/${modalPayload.salesInvoiceId}`)
+        : Promise.resolve(null);
+
+    Promise.all([apiGet<Customer[]>('/api/customers'), apiGet<Product[]>('/api/products'), editFetch])
+      .then(([custs, prods, inv]) => {
         setCustomers(custs);
-        setProducts(prods);
-        if (modalPayload.customerId) {
+        setRawProducts(prods);
+        if (inv) {
+          setEditingInvoice(inv);
+          setCustomerId(String(inv.customerId));
+          setCustomerAddress(inv.customerAddress || '');
+          setInvoiceDate(toDateInputValue(inv.invoiceDate));
+          setWithTax(inv.withTax);
+          setTaxType((inv.taxType === 'IGST' ? 'IGST' : 'CGST_SGST') as 'CGST_SGST' | 'IGST');
+          setNotes(inv.notes || '');
+          setItems(
+            inv.items.map((it) => ({
+              productId: String(it.productId),
+              unit: it.unit || 'KG',
+              qty: String(it.enteredQty),
+              ratePerKg: String(it.ratePerKg),
+              taxPercent: String(it.taxPercent ?? 5),
+              lotAllocations:
+                it.lotAllocations && it.lotAllocations.length > 0
+                  ? it.lotAllocations.map((l) => ({
+                      purchaseItemId: l.purchaseItemId,
+                      qtyKg: l.qtyKg,
+                    }))
+                  : undefined,
+              selectedLotAvgRate:
+                it.lotAllocations && it.lotAllocations.length > 0 ? it.costPerKg : undefined,
+              lotsConfirmed: Boolean(it.lotAllocations && it.lotAllocations.length > 0),
+            }))
+          );
+          const directReceived = round2(
+            inv.payments
+              .filter((p) => !p.isAdvance)
+              .reduce((sum, p) => sum + p.amount, 0)
+          );
+          const acctCode = inv.payments[0]?.account?.code === '1010' ? '1010' : '1000';
+          setPaymentAccountCode(acctCode);
+          if (directReceived <= 0.005) {
+            setCollectMode('UNPAID');
+            setReceivedNow('');
+          } else if (inv.balanceDue <= 0.005) {
+            setCollectMode('FULL');
+            setReceivedNow(String(directReceived));
+          } else {
+            setCollectMode('PARTIAL');
+            setReceivedNow(String(directReceived));
+          }
+        } else if (modalPayload.customerId) {
+          setEditingInvoice(null);
           setCustomerId(String(modalPayload.customerId));
           const found = custs.find((c) => c.id === modalPayload.customerId);
           setCustomerAddress(found?.billingAddress || '');
         } else {
+          setEditingInvoice(null);
           setCustomerId('');
           setCustomerAddress('');
         }
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load lookup data'));
-  }, [open, modalPayload.customerId]);
+  }, [open, isEdit, modalPayload.salesInvoiceId, modalPayload.customerId]);
+
+  const products = useMemo(() => {
+    if (!isEdit || !editingInvoice) return rawProducts;
+    const heldByProduct = new Map<number, number>();
+    for (const it of editingInvoice.items) {
+      heldByProduct.set(it.productId, (heldByProduct.get(it.productId) || 0) + it.qtyKg);
+    }
+    return rawProducts.map((p) => {
+      const held = heldByProduct.get(p.id) || 0;
+      if (held <= 0) return p;
+      return {
+        ...p,
+        stockQty: Math.round((p.stockQty + held) * 10000) / 10000,
+      };
+    });
+  }, [rawProducts, isEdit, editingInvoice]);
 
   const handleSelectCustomer = (id: string) => {
     setCustomerId(id);
@@ -200,7 +301,13 @@ export function SalesInvoiceModal() {
     [customers, customerId]
   );
 
-  const availableAdvance = round2(Math.max(0, selectedCustomer?.advanceBalance || 0));
+  const restoredEditAdvance =
+    isEdit && editingInvoice && String(editingInvoice.customerId) === customerId
+      ? editingInvoice.advanceApplied || 0
+      : 0;
+  const availableAdvance = round2(
+    Math.max(0, (selectedCustomer?.advanceBalance || 0) + restoredEditAdvance)
+  );
   const advanceApplied = round2(Math.min(availableAdvance, totals.grandTotal));
   const netPayableAfterAdvance = round2(Math.max(0, totals.grandTotal - advanceApplied));
 
@@ -247,7 +354,7 @@ export function SalesInvoiceModal() {
     setLoading(true);
     setError(null);
     try {
-      const inv = await apiPost<{ invoiceNumber: string; advanceApplied?: number }>('/api/sales', {
+      const payload = {
         customerId: Number(customerId),
         customerAddress: customerAddress.trim() || undefined,
         invoiceDate,
@@ -264,27 +371,35 @@ export function SalesInvoiceModal() {
           taxPercent: withTax ? Number(r.taxPercent) || 0 : 0,
           lotAllocations: useManualLots ? r.lotAllocations : undefined,
         })),
-      });
+      };
+      const inv =
+        isEdit && editingInvoice
+          ? await apiPut<{ invoiceNumber: string; advanceApplied?: number }>(
+              `/api/sales/${editingInvoice.id}`,
+              payload
+            )
+          : await apiPost<{ invoiceNumber: string; advanceApplied?: number }>('/api/sales', payload);
       triggerRefresh();
       const advUsed = round2(inv.advanceApplied || 0);
+      const verb = isEdit ? 'updated' : 'created';
       if (advUsed > 0 && finalReceivedNow > 0) {
         showToast(
-          `Sales Invoice ${inv.invoiceNumber} created • Advance ${formatINR(advUsed)} deducted & Collected ${formatINR(finalReceivedNow)}`
+          `Sales Invoice ${inv.invoiceNumber} ${verb} • Advance ${formatINR(advUsed)} deducted & Collected ${formatINR(finalReceivedNow)}`
         );
       } else if (advUsed > 0) {
         showToast(
-          `Sales Invoice ${inv.invoiceNumber} created • ${formatINR(advUsed)} Customer Advance deducted`
+          `Sales Invoice ${inv.invoiceNumber} ${verb} • ${formatINR(advUsed)} Customer Advance deducted`
         );
       } else if (finalReceivedNow > 0) {
         showToast(
-          `Sales Invoice ${inv.invoiceNumber} created • Collected ${formatINR(finalReceivedNow)}`
+          `Sales Invoice ${inv.invoiceNumber} ${verb} • Collected ${formatINR(finalReceivedNow)}`
         );
       } else {
-        showToast(`Sales Invoice ${inv.invoiceNumber} created & stock deducted`);
+        showToast(`Sales Invoice ${inv.invoiceNumber} ${verb} & stock updated`);
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create sales invoice');
+      setError(err instanceof Error ? err.message : 'Failed to save sales invoice');
     } finally {
       setLoading(false);
     }
@@ -324,13 +439,21 @@ export function SalesInvoiceModal() {
     <ModalShell
       open={open}
       onClose={closeModal}
-      title="New Sales Invoice"
-      subtitle="Deducts stock, records COGS, and posts Accounts Receivable + Sales Revenue"
+      title={
+        isEdit && editingInvoice
+          ? `Edit Sales Invoice ${editingInvoice.invoiceNumber}`
+          : 'New Sales Invoice'
+      }
+      subtitle={
+        isEdit
+          ? 'Editable within 24 hours of creation • Automatically reverses & recalculates stock lots, receipts, advance & COGS'
+          : 'Deducts stock, records COGS, and posts Accounts Receivable + Sales Revenue'
+      }
       variant="modal"
       size="2xl"
       error={error}
       loading={loading}
-      submitLabel="Create Sales Invoice"
+      submitLabel={isEdit ? 'Save Sales Changes' : 'Create Sales Invoice'}
       onSubmit={handleSubmit}
       footerExtra={`Grand Total: ${formatINR(totals.grandTotal)}`}
     >
@@ -923,6 +1046,7 @@ export function SalesInvoiceModal() {
       open={lotModalOpen}
       targets={lotModalTargets}
       submitMode={lotModalMode}
+      excludeSalesInvoiceId={isEdit && editingInvoice ? editingInvoice.id : undefined}
       onClose={() => setLotModalOpen(false)}
       onApply={(allocsByRow) => {
         const nextItems = items.map((r, idx) => {

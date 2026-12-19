@@ -7,14 +7,18 @@ export type ActiveModalType =
   | null
   | 'CASH_ADJUST'
   | 'NEW_PURCHASE'
+  | 'EDIT_PURCHASE'
   | 'PURCHASE_PAYMENT'
   | 'NEW_SALE'
+  | 'EDIT_SALE'
   | 'SALES_PAYMENT'
   | 'NEW_EXPENSE'
   | 'OWNER_DRAWING'
   | 'NEW_PRODUCT'
   | 'NEW_SUPPLIER'
-  | 'NEW_CUSTOMER';
+  | 'EDIT_SUPPLIER'
+  | 'NEW_CUSTOMER'
+  | 'EDIT_CUSTOMER';
 
 export interface ModalPayload {
   supplierId?: number;
@@ -23,6 +27,21 @@ export interface ModalPayload {
   salesInvoiceId?: number;
   purchaseInvoiceId?: number;
   cashMode?: 'OPENING_CASH' | 'ADD_CAPITAL' | 'ADJUST_OUT';
+  supplierData?: {
+    id: number;
+    name: string;
+    phone?: string | null;
+    gstin?: string | null;
+    address?: string | null;
+  };
+  customerData?: {
+    id: number;
+    name: string;
+    phone?: string | null;
+    gstin?: string | null;
+    billingAddress?: string | null;
+    shippingAddress?: string | null;
+  };
 }
 
 export interface CompanySetting {

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Truck, Printer, ArrowUpRight } from 'lucide-react';
+import { Plus, Search, Truck, Printer, ArrowUpRight, Pencil } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
@@ -150,19 +150,20 @@ export default function SuppliersPage() {
                 <th className="text-right px-3 py-2.5 font-semibold">Bills</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Total Purchased</th>
                 <th className="text-right px-3 py-2.5 font-semibold">Paid</th>
-                <th className="text-right px-4 py-2.5 font-semibold">Balance Due</th>
+                <th className="text-right px-3 py-2.5 font-semibold">Balance Due</th>
+                <th className="text-right px-4 py-2.5 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     Loading suppliers...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-slate-400">
+                  <td colSpan={8} className="p-8 text-center text-slate-400">
                     No suppliers found.
                   </td>
                 </tr>
@@ -187,8 +188,31 @@ export default function SuppliersPage() {
                     <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
                       {formatINR(s.totalPaid)}
                     </td>
-                    <td className="px-4 py-2.5 text-right tabular-nums font-bold text-rose-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-rose-700">
                       {formatINR(s.balanceDue)}
+                    </td>
+                    <td
+                      className="px-4 py-2.5 text-right whitespace-nowrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openModal('EDIT_SUPPLIER', {
+                            supplierData: {
+                              id: s.id,
+                              name: s.name,
+                              phone: s.phone,
+                              gstin: s.gstin,
+                              address: s.address,
+                            },
+                          })
+                        }
+                        className="p-1.5 text-slate-500 hover:text-[#43682F] hover:bg-[#F4F9F1] rounded inline-flex items-center"
+                        title="Edit Supplier Details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))
@@ -245,6 +269,23 @@ export default function SuppliersPage() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
                 >
                   + New Purchase
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openModal('EDIT_SUPPLIER', {
+                      supplierData: {
+                        id: detail.supplier.id,
+                        name: detail.supplier.name,
+                        phone: detail.supplier.phone,
+                        gstin: detail.supplier.gstin,
+                        address: detail.supplier.address,
+                      },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                >
+                  <Pencil className="w-3.5 h-3.5" /> Edit Supplier
                 </button>
               </div>
               <button

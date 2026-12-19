@@ -44,7 +44,11 @@ $DbUrl      = 'file:' + ($DbFile -replace '\\', '/')
 $StateFile  = Join-Path $DataDir '.launcher-state.json'
 $LaunchLog  = Join-Path $DataDir 'launcher.log'
 $ApiLog     = Join-Path $DataDir 'api.log'
+$ApiErrLog  = Join-Path $DataDir 'api.err.log'
 $WebLog     = Join-Path $DataDir 'web.log'
+$WebErrLog  = Join-Path $DataDir 'web.err.log'
+$ApiPidFile = Join-Path $DataDir '.api.pid'
+$WebPidFile = Join-Path $DataDir '.web.pid'
 
 $ApiPort      = if ($ActiveBrand.apiPort) { [int]$ActiveBrand.apiPort } else { 4500 }
 $WebPort      = if ($ActiveBrand.webPort) { [int]$ActiveBrand.webPort } else { 3500 }
@@ -81,26 +85,63 @@ function Show-ToastBalloon([string]$Title, [string]$Text) {
 }
 
 function Show-ErrorPopup([string]$Msg) {
+  if ($NoBrowser) { return }
   try {
     Add-Type -AssemblyName System.Windows.Forms -ErrorAction SilentlyContinue
     [System.Windows.Forms.MessageBox]::Show($Msg, $AppTitle, 'OK', 'Error') | Out-Null
   } catch { }
 }
 
-function Stop-PortListener([int]$Port) {
+function Stop-DesktopService([int]$Port, [string]$PidFile = '') {
+  $pids = New-Object System.Collections.Generic.HashSet[int]
+  if ($PidFile -and (Test-Path -LiteralPath $PidFile)) {
+    try {
+      $savedPid = [int](Get-Content -LiteralPath $PidFile -Raw).Trim()
+      if ($savedPid -gt 0) { [void]$pids.Add($savedPid) }
+    } catch { }
+    Remove-Item -LiteralPath $PidFile -Force -ErrorAction SilentlyContinue
+  }
   $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
   if ($conns) {
     $conns | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
-      try {
-        & taskkill.exe /PID $_ /T /F 2>$null | Out-Null
-        Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
-      } catch { }
+      if ($_ -gt 0) { [void]$pids.Add([int]$_) }
     }
-    $waitDeadline = (Get-Date).AddSeconds(4)
-    while ((Get-Date) -lt $waitDeadline) {
-      if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
-      Start-Sleep -Milliseconds 200
-    }
+  }
+  foreach ($procId in $pids) {
+    try {
+      & taskkill.exe /PID $procId /T /F 2>$null | Out-Null
+      Stop-Process -Id $procId -Force -ErrorAction SilentlyContinue
+    } catch { }
+  }
+  $waitDeadline = (Get-Date).AddSeconds(4)
+  while ((Get-Date) -lt $waitDeadline) {
+    if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
+    Start-Sleep -Milliseconds 200
+  }
+}
+
+function Stop-PortListener([int]$Port) {
+  Stop-DesktopService -Port $Port
+}
+
+function Get-NodeExecutable {
+  $cmd = Get-Command node.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($cmd) { return $cmd.Source }
+  throw 'Node.js runtime not found in PATH or runtime\node.'
+}
+
+function Set-ScopedEnv([hashtable]$Vars) {
+  $saved = @{}
+  foreach ($k in $Vars.Keys) {
+    $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+    [Environment]::SetEnvironmentVariable($k, [string]$Vars[$k], 'Process')
+  }
+  return $saved
+}
+
+function Restore-ScopedEnv([hashtable]$Saved) {
+  foreach ($k in $Saved.Keys) {
+    [Environment]::SetEnvironmentVariable($k, $Saved[$k], 'Process')
   }
 }
 
@@ -108,6 +149,23 @@ function Test-HttpOk([string]$Url) {
   try {
     $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
     return ($res.StatusCode -eq 200)
+  } catch {
+    return $false
+  }
+}
+
+function Test-WebFullyReady([string]$BaseUrl) {
+  try {
+    $page = Invoke-WebRequest -Uri $BaseUrl -UseBasicParsing -TimeoutSec 5
+    if ($page.StatusCode -ne 200) { return $false }
+    $health = Invoke-WebRequest -Uri "$BaseUrl/api/health" -UseBasicParsing -TimeoutSec 4
+    if ($health.StatusCode -ne 200) { return $false }
+    $assetMatch = [regex]::Match($page.Content, '/_next/static/(?:css|chunks)/[^"''\s>\\]+')
+    if ($assetMatch.Success) {
+      $asset = Invoke-WebRequest -Uri ($BaseUrl + $assetMatch.Value) -UseBasicParsing -TimeoutSec 4
+      if ($asset.StatusCode -ne 200) { return $false }
+    }
+    return $true
   } catch {
     return $false
   }
@@ -260,27 +318,48 @@ try {
 
     if ($codeUpdated -or $ForceRestart) {
       Write-LaunchLog 'Restarting Desktop servers for updated code...'
-      Stop-PortListener -Port $ApiPort
-      Stop-PortListener -Port $WebPort
+      Stop-DesktopService -Port $ApiPort -PidFile $ApiPidFile
+      Stop-DesktopService -Port $WebPort -PidFile $WebPidFile
       $desktopCacheDir = Join-Path (Join-Path $RepoDir 'frontend') '.next-desktop'
       if (Test-Path -LiteralPath $desktopCacheDir) {
         Remove-Item -LiteralPath $desktopCacheDir -Recurse -Force -ErrorAction SilentlyContinue
       }
     }
 
+    $nodeExe  = Get-NodeExecutable
     $apiReady = Test-HttpOk "$ApiProbeUrl/api/health"
-    $webReady = $apiReady -and (Test-HttpOk $WebProbeUrl) -and (Test-HttpOk "$WebProbeUrl/api/health")
+    $webReady = $apiReady -and (Test-WebFullyReady $WebProbeUrl)
 
     if (-not $apiReady -or -not $webReady) {
-      Show-ToastBalloon $AppTitle "Starting $AppTitle..."
+      if (-not $NoBrowser) { Show-ToastBalloon $AppTitle "Starting $AppTitle..." }
     }
 
     if (-not $apiReady) {
-      # Ensure no wedged/orphan process is still holding the API port
-      Stop-PortListener -Port $ApiPort
+      Stop-DesktopService -Port $ApiPort -PidFile $ApiPidFile
       Write-LaunchLog "Starting API on port $ApiPort for $BrandName ($DbFile)..."
-      $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"SESSION_COOKIE_NAME=$CookieName`" && set `"BRAND_NAME=$BrandName`" && set `"BRAND_TAGLINE=$BrandTag`" && set `"BRAND_SUBTAGLINE=$BrandSub`" && set `"BRAND_ADDRESS=$BrandAddr`" && set `"BRAND_EMAIL=$BrandEmail`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd src/server.ts > `"$ApiLog`" 2>&1"
-      Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
+      $savedApiEnv = Set-ScopedEnv @{
+        DATABASE_URL        = $DbUrl
+        PORT                = "$ApiPort"
+        SESSION_COOKIE_NAME = $CookieName
+        BRAND_NAME          = $BrandName
+        BRAND_TAGLINE       = $BrandTag
+        BRAND_SUBTAGLINE    = $BrandSub
+        BRAND_ADDRESS       = $BrandAddr
+        BRAND_EMAIL         = $BrandEmail
+        AUTH_SECRET         = 'isra-spices-idukki-local-auth-secret-2026'
+      }
+      try {
+        $apiProc = Start-Process -FilePath $nodeExe `
+          -ArgumentList @('node_modules\tsx\dist\cli.mjs', 'src/server.ts') `
+          -WorkingDirectory (Join-Path $RepoDir 'backend') `
+          -RedirectStandardOutput $ApiLog `
+          -RedirectStandardError $ApiErrLog `
+          -WindowStyle Hidden `
+          -PassThru
+        if ($apiProc) { Set-Content -LiteralPath $ApiPidFile -Value $apiProc.Id -Encoding ASCII }
+      } finally {
+        Restore-ScopedEnv $savedApiEnv
+      }
 
       $apiDeadline = (Get-Date).AddSeconds(30)
       while ((Get-Date) -lt $apiDeadline) {
@@ -292,28 +371,44 @@ try {
       }
       if (-not $apiReady) {
         Write-LaunchLog "Timed out waiting for API readiness on port $ApiPort."
-        Show-ErrorPopup "$AppTitle API could not start within 30 seconds.`nCheck log at:`n$ApiLog"
+        Show-ErrorPopup "$AppTitle API could not start within 30 seconds.`nCheck log at:`n$ApiLog`n$ApiErrLog"
         exit 1
       }
     }
 
-    $webHealthy = (Test-HttpOk $WebProbeUrl) -and (Test-HttpOk "$WebProbeUrl/api/health")
+    $webHealthy = Test-WebFullyReady $WebProbeUrl
     if (-not $webHealthy) {
-      # Ensure no broken/hung frontend process is holding the Web port (e.g. failed proxy/build)
-      Stop-PortListener -Port $WebPort
+      Stop-DesktopService -Port $WebPort -PidFile $WebPidFile
       Write-LaunchLog "Starting Frontend on port $WebPort ($BrandName)..."
-      $webCmd = "set `"API_URL=$ApiProbeUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && set `"NEXT_PUBLIC_BRAND_NAME=$BrandName`" && set `"NEXT_PUBLIC_BRAND_TAGLINE=$BrandTag`" && set `"NEXT_PUBLIC_BRAND_SUBTAGLINE=$BrandSub`" && set `"NEXT_PUBLIC_BRAND_ADDRESS=$BrandAddr`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
-      Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
+      $savedWebEnv = Set-ScopedEnv @{
+        API_URL                   = $ApiProbeUrl
+        NEXT_DIST_DIR             = '.next-desktop'
+        NEXT_PUBLIC_BRAND_NAME    = $BrandName
+        NEXT_PUBLIC_BRAND_TAGLINE = $BrandTag
+        NEXT_PUBLIC_BRAND_SUBTAGLINE = $BrandSub
+        NEXT_PUBLIC_BRAND_ADDRESS = $BrandAddr
+      }
+      try {
+        $webProc = Start-Process -FilePath $nodeExe `
+          -ArgumentList @('node_modules\next\dist\bin\next', 'dev', '-p', "$WebPort") `
+          -WorkingDirectory (Join-Path $RepoDir 'frontend') `
+          -RedirectStandardOutput $WebLog `
+          -RedirectStandardError $WebErrLog `
+          -WindowStyle Hidden `
+          -PassThru
+        if ($webProc) { Set-Content -LiteralPath $WebPidFile -Value $webProc.Id -Encoding ASCII }
+      } finally {
+        Restore-ScopedEnv $savedWebEnv
+      }
     }
 
-    # Wait for API, Next.js page, static icon, AND Next->API proxy to return HTTP 200 before opening window
+    # Wait for API, Next.js page, static assets, AND Next->API proxy to return HTTP 200 before opening window
     $ready = $false
     $deadline = (Get-Date).AddSeconds(90)
     while ((Get-Date) -lt $deadline) {
       $a = Test-HttpOk "$ApiProbeUrl/api/health"
-      $w = Test-HttpOk $WebProbeUrl
-      $p = Test-HttpOk "$WebProbeUrl/api/health"
-      if ($a -and $w -and $p) {
+      $w = Test-WebFullyReady $WebProbeUrl
+      if ($a -and $w) {
         $ready = $true
         break
       }
@@ -322,7 +417,7 @@ try {
 
     if (-not $ready) {
       Write-LaunchLog 'Timed out waiting for API/Web readiness.'
-      Show-ErrorPopup "$AppTitle could not start within 90 seconds.`nCheck logs at:`n$ApiLog`n$WebLog"
+      Show-ErrorPopup "$AppTitle could not start within 90 seconds.`nCheck logs at:`n$WebLog`n$WebErrLog"
       exit 1
     }
   } finally {

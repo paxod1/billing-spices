@@ -107,13 +107,57 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
     };
   });
 
-  const cashInHand = cashAccounts.find((a) => a.code === ACCOUNT_CODES.CASH_IN_HAND)?.balance ?? 0;
-  const bankBalance = cashAccounts.find((a) => a.code === ACCOUNT_CODES.BANK_UPI)?.balance ?? 0;
+  const [customers, suppliers, pendingSalesInvoices, pendingPurchaseInvoices] = await Promise.all([
+    prisma.customer.findMany({
+      where: { userId },
+      select: { openingBalance: true, advanceBalance: true },
+    }),
+    prisma.supplier.findMany({
+      where: { userId },
+      select: { openingBalance: true, advanceBalance: true },
+    }),
+    prisma.salesInvoice.aggregate({
+      where: { userId },
+      _sum: { balanceDue: true },
+    }),
+    prisma.purchaseInvoice.aggregate({
+      where: { userId, isInternalSort: false },
+      _sum: { balanceDue: true },
+    }),
+  ]);
+
+  const cashInHand = round2(
+    cashAccounts.find((a) => a.code === ACCOUNT_CODES.CASH_IN_HAND)?.balance ?? 0
+  );
+  const bankBalance = round2(
+    cashAccounts.find((a) => a.code === ACCOUNT_CODES.BANK_UPI)?.balance ?? 0
+  );
+  const totalLiquidCash = round2(cashInHand + bankBalance);
+
+  const salesDue = round2(
+    customers.reduce((s, c) => s + (c.openingBalance || 0), 0) +
+      (pendingSalesInvoices._sum.balanceDue || 0)
+  );
+  const purchaseDue = round2(
+    suppliers.reduce((s, sup) => s + (sup.openingBalance || 0), 0) +
+      (pendingPurchaseInvoices._sum.balanceDue || 0)
+  );
+  const salesAdvance = round2(customers.reduce((s, c) => s + (c.advanceBalance || 0), 0));
+  const purchaseAdvance = round2(suppliers.reduce((s, sup) => s + (sup.advanceBalance || 0), 0));
+
+  const netTotalFund = round2(
+    cashInHand + bankBalance + salesDue - purchaseDue + salesAdvance - purchaseAdvance
+  );
 
   return {
-    cashInHand: round2(cashInHand),
-    bankBalance: round2(bankBalance),
-    totalLiquidCash: round2(cashInHand + bankBalance),
+    cashInHand,
+    bankBalance,
+    totalLiquidCash,
+    salesDue,
+    purchaseDue,
+    salesAdvance,
+    purchaseAdvance,
+    netTotalFund,
     accounts: cashAccounts,
     ledger: ledger.reverse(),
   };

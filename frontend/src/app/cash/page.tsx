@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Wallet, Plus, Search, ArrowDownLeft, ArrowUpRight } from 'lucide-react';
+import { Wallet, Plus, Search, ArrowDownLeft, ArrowUpRight, Landmark } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
@@ -25,6 +25,11 @@ interface CashResponse {
   cashInHand: number;
   bankBalance: number;
   totalLiquidCash: number;
+  salesDue: number;
+  purchaseDue: number;
+  salesAdvance: number;
+  purchaseAdvance: number;
+  netTotalFund: number;
   ledger: CashLedgerRow[];
 }
 
@@ -76,7 +81,7 @@ export default function CashPage() {
       </div>
 
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <KpiCard
           label="Cash in Hand (1000)"
           value={formatINR(data?.cashInHand ?? 0)}
@@ -97,6 +102,66 @@ export default function CashPage() {
           subtext={`${data?.ledger.length ?? 0} cash movements posted`}
           icon={<ArrowUpRight className="w-4 h-4" />}
         />
+        <KpiCard
+          label="Total Business Fund"
+          value={formatINR(data?.netTotalFund ?? 0)}
+          subtext="Cash + Bank + Sales Due − Purchase Due + Advances"
+          tone={(data?.netTotalFund ?? 0) >= 0 ? 'brand' : 'rose'}
+          icon={<Landmark className="w-4 h-4 text-[#689D4B]" />}
+        />
+      </div>
+
+      {/* Total Fund Position Formula Breakdown */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Total Fund Position Breakdown</h2>
+            <p className="text-xs text-slate-500">
+              Cash in Hand + Bank/UPI + Sales Due − Purchase Due + Sales Advance − Purchase Advance
+            </p>
+          </div>
+          <div className="px-3.5 py-1.5 rounded-lg bg-[#F4F9F1] border border-[#C9E2BA] text-sm font-bold text-[#43682F] tabular-nums">
+            Total Fund: {formatINR(data?.netTotalFund ?? 0)}
+          </div>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div className="text-[11px] font-medium text-slate-500">+ Cash in Hand</div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+              {formatINR(data?.cashInHand ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div className="text-[11px] font-medium text-slate-500">+ Bank / UPI</div>
+            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+              {formatINR(data?.bankBalance ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+            <div className="text-[11px] font-medium text-emerald-700">+ Sales Due</div>
+            <div className="text-sm font-bold text-emerald-800 tabular-nums mt-0.5">
+              {formatINR(data?.salesDue ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
+            <div className="text-[11px] font-medium text-rose-700">− Purchase Due</div>
+            <div className="text-sm font-bold text-rose-800 tabular-nums mt-0.5">
+              {formatINR(data?.purchaseDue ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
+            <div className="text-[11px] font-medium text-emerald-700">+ Sales Advance</div>
+            <div className="text-sm font-bold text-emerald-800 tabular-nums mt-0.5">
+              {formatINR(data?.salesAdvance ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
+            <div className="text-[11px] font-medium text-rose-700">− Purchase Advance</div>
+            <div className="text-sm font-bold text-rose-800 tabular-nums mt-0.5">
+              {formatINR(data?.purchaseAdvance ?? 0)}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Search & Filter Bar */}

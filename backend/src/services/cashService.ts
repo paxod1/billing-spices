@@ -62,10 +62,26 @@ export async function addOrAdjustCash(userId: number, input: CashAdjustmentInput
 }
 
 export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?: string) {
-  const cashAccounts = await prisma.account.findMany({
-    where: { userId, code: { in: [ACCOUNT_CODES.CASH_IN_HAND, ACCOUNT_CODES.BANK_UPI] } },
-    orderBy: { code: 'asc' },
-  });
+  const [cashAccounts, partyControlAccounts, customerAdvAgg, supplierAdvAgg] = await Promise.all([
+    prisma.account.findMany({
+      where: { userId, code: { in: [ACCOUNT_CODES.CASH_IN_HAND, ACCOUNT_CODES.BANK_UPI] } },
+      orderBy: { code: 'asc' },
+    }),
+    prisma.account.findMany({
+      where: {
+        userId,
+        code: { in: [ACCOUNT_CODES.ACCOUNTS_RECEIVABLE, ACCOUNT_CODES.ACCOUNTS_PAYABLE] },
+      },
+    }),
+    prisma.customer.aggregate({
+      where: { userId },
+      _sum: { advanceBalance: true },
+    }),
+    prisma.supplier.aggregate({
+      where: { userId },
+      _sum: { advanceBalance: true },
+    }),
+  ]);
 
   const targetCodes = accountCodeFilter
     ? [accountCodeFilter]
@@ -107,25 +123,6 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
     };
   });
 
-  const [customers, suppliers, pendingSalesInvoices, pendingPurchaseInvoices] = await Promise.all([
-    prisma.customer.findMany({
-      where: { userId },
-      select: { openingBalance: true, advanceBalance: true },
-    }),
-    prisma.supplier.findMany({
-      where: { userId },
-      select: { openingBalance: true, advanceBalance: true },
-    }),
-    prisma.salesInvoice.aggregate({
-      where: { userId },
-      _sum: { balanceDue: true },
-    }),
-    prisma.purchaseInvoice.aggregate({
-      where: { userId, isInternalSort: false },
-      _sum: { balanceDue: true },
-    }),
-  ]);
-
   const cashInHand = round2(
     cashAccounts.find((a) => a.code === ACCOUNT_CODES.CASH_IN_HAND)?.balance ?? 0
   );
@@ -135,17 +132,14 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
   const totalLiquidCash = round2(cashInHand + bankBalance);
 
   const salesDue = round2(
-    customers.reduce((s, c) => s + (c.openingBalance || 0), 0) +
-      (pendingSalesInvoices._sum.balanceDue || 0)
+    partyControlAccounts.find((a) => a.code === ACCOUNT_CODES.ACCOUNTS_RECEIVABLE)?.balance ?? 0
   );
   const purchaseDue = round2(
-    suppliers.reduce((s, sup) => s + (sup.openingBalance || 0), 0) +
-      (pendingPurchaseInvoices._sum.balanceDue || 0)
+    partyControlAccounts.find((a) => a.code === ACCOUNT_CODES.ACCOUNTS_PAYABLE)?.balance ?? 0
   );
-  const salesAdvance = round2(customers.reduce((s, c) => s + (c.advanceBalance || 0), 0));
-  const purchaseAdvance = round2(suppliers.reduce((s, sup) => s + (sup.advanceBalance || 0), 0));
-
-  const netTotalFund = round2(
+  const salesAdvance = round2(customerAdvAgg._sum.advanceBalance ?? 0);
+  const purchaseAdvance = round2(supplierAdvAgg._sum.advanceBalance ?? 0);
+  const totalCapitalAmount = round2(
     cashInHand + bankBalance + salesDue - purchaseDue + salesAdvance - purchaseAdvance
   );
 
@@ -157,7 +151,7 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
     purchaseDue,
     salesAdvance,
     purchaseAdvance,
-    netTotalFund,
+    totalCapitalAmount,
     accounts: cashAccounts,
     ledger: ledger.reverse(),
   };

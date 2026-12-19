@@ -29,7 +29,7 @@ interface CashResponse {
   purchaseDue: number;
   salesAdvance: number;
   purchaseAdvance: number;
-  netTotalFund: number;
+  totalCapitalAmount: number;
   ledger: CashLedgerRow[];
 }
 
@@ -103,62 +103,70 @@ export default function CashPage() {
           icon={<ArrowUpRight className="w-4 h-4" />}
         />
         <KpiCard
-          label="Total Business Fund"
-          value={formatINR(data?.netTotalFund ?? 0)}
-          subtext="Cash + Bank + Sales Due − Purchase Due + Advances"
-          tone={(data?.netTotalFund ?? 0) >= 0 ? 'brand' : 'rose'}
+          label="Total Capital Amount"
+          value={formatINR(data?.totalCapitalAmount ?? 0)}
+          subtext="Cash + Bank + Sales Due − Purchase Due + Sales Adv − Purchase Adv"
+          tone={(data?.totalCapitalAmount ?? 0) >= 0 ? 'brand' : 'rose'}
           icon={<Landmark className="w-4 h-4 text-[#689D4B]" />}
         />
       </div>
 
-      {/* Total Fund Position Formula Breakdown */}
+      {/* Total Capital Breakdown Strip */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div>
-            <h2 className="text-sm font-bold text-slate-900">Total Fund Position Breakdown</h2>
-            <p className="text-xs text-slate-500">
-              Cash in Hand + Bank/UPI + Sales Due − Purchase Due + Sales Advance − Purchase Advance
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+              Total Capital Calculation Breakdown
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              Cash in Hand + Bank / UPI + Sales Due − Purchase Due + Sales Advance − Purchase Advance
             </p>
           </div>
-          <div className="px-3.5 py-1.5 rounded-lg bg-[#F4F9F1] border border-[#C9E2BA] text-sm font-bold text-[#43682F] tabular-nums">
-            Total Fund: {formatINR(data?.netTotalFund ?? 0)}
+          <div className="text-sm font-bold text-[#43682F] tabular-nums">
+            Total Capital: {formatINR(data?.totalCapitalAmount ?? 0)}
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 text-xs">
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="text-[11px] font-medium text-slate-500">+ Cash in Hand</div>
-            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+            <div className="text-[11px] text-slate-500">Cash in Hand</div>
+            <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
               {formatINR(data?.cashInHand ?? 0)}
             </div>
           </div>
           <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="text-[11px] font-medium text-slate-500">+ Bank / UPI</div>
-            <div className="text-sm font-bold text-slate-900 tabular-nums mt-0.5">
+            <div className="text-[11px] text-slate-500">+ Bank / UPI</div>
+            <div className="mt-0.5 font-semibold text-sky-700 tabular-nums">
               {formatINR(data?.bankBalance ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
-            <div className="text-[11px] font-medium text-emerald-700">+ Sales Due</div>
-            <div className="text-sm font-bold text-emerald-800 tabular-nums mt-0.5">
+          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+            <div className="text-[11px] text-emerald-700">+ Sales Due</div>
+            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
               {formatINR(data?.salesDue ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
-            <div className="text-[11px] font-medium text-rose-700">− Purchase Due</div>
-            <div className="text-sm font-bold text-rose-800 tabular-nums mt-0.5">
+          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+            <div className="text-[11px] text-rose-700">− Purchase Due</div>
+            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
               {formatINR(data?.purchaseDue ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50/70 border border-emerald-200">
-            <div className="text-[11px] font-medium text-emerald-700">+ Sales Advance</div>
-            <div className="text-sm font-bold text-emerald-800 tabular-nums mt-0.5">
+          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+            <div className="text-[11px] text-emerald-700">+ Sales Advance</div>
+            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
               {formatINR(data?.salesAdvance ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-rose-50/70 border border-rose-200">
-            <div className="text-[11px] font-medium text-rose-700">− Purchase Advance</div>
-            <div className="text-sm font-bold text-rose-800 tabular-nums mt-0.5">
+          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+            <div className="text-[11px] text-rose-700">− Purchase Advance</div>
+            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
               {formatINR(data?.purchaseAdvance ?? 0)}
+            </div>
+          </div>
+          <div className="p-2.5 rounded-lg bg-[#F4F9F1] border border-[#C9E2BA]">
+            <div className="text-[11px] font-semibold text-[#43682F]">= Total Capital</div>
+            <div className="mt-0.5 font-bold text-[#43682F] tabular-nums">
+              {formatINR(data?.totalCapitalAmount ?? 0)}
             </div>
           </div>
         </div>

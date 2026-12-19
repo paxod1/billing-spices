@@ -46,10 +46,12 @@ $LaunchLog  = Join-Path $DataDir 'launcher.log'
 $ApiLog     = Join-Path $DataDir 'api.log'
 $WebLog     = Join-Path $DataDir 'web.log'
 
-$ApiPort = if ($ActiveBrand.apiPort) { [int]$ActiveBrand.apiPort } else { 4500 }
-$WebPort = if ($ActiveBrand.webPort) { [int]$ActiveBrand.webPort } else { 3500 }
-$AppUrl  = "http://localhost:$WebPort"
-$ApiUrl  = "http://localhost:$ApiPort"
+$ApiPort      = if ($ActiveBrand.apiPort) { [int]$ActiveBrand.apiPort } else { 4500 }
+$WebPort      = if ($ActiveBrand.webPort) { [int]$ActiveBrand.webPort } else { 3500 }
+$AppUrl       = "http://localhost:$WebPort"
+$ApiUrl       = "http://localhost:$ApiPort"
+$WebProbeUrl  = "http://127.0.0.1:$WebPort"
+$ApiProbeUrl  = "http://127.0.0.1:$ApiPort"
 
 if (!(Test-Path -LiteralPath $DataDir)) {
   New-Item -ItemType Directory -Path $DataDir -Force | Out-Null
@@ -89,15 +91,22 @@ function Stop-PortListener([int]$Port) {
   $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
   if ($conns) {
     $conns | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
-      try { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue } catch { }
+      try {
+        & taskkill.exe /PID $_ /T /F 2>$null | Out-Null
+        Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue
+      } catch { }
     }
-    Start-Sleep -Milliseconds 400
+    $waitDeadline = (Get-Date).AddSeconds(4)
+    while ((Get-Date) -lt $waitDeadline) {
+      if (-not (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)) { break }
+      Start-Sleep -Milliseconds 200
+    }
   }
 }
 
 function Test-HttpOk([string]$Url) {
   try {
-    $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 2
+    $res = Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 3
     return ($res.StatusCode -eq 200)
   } catch {
     return $false
@@ -239,53 +248,91 @@ try {
     schemaHash = $curSchemaHash
   } | ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding UTF8
 
-  # 4. Start or restart isolated Desktop API (4500) and Web (3500)
-  if ($codeUpdated -or $ForceRestart) {
-    Write-LaunchLog 'Restarting Desktop servers for updated code...'
-    Stop-PortListener -Port $ApiPort
-    Stop-PortListener -Port $WebPort
-  }
-
-  $apiReady = Test-HttpOk "$ApiUrl/api/health"
-  $webReady = Test-HttpOk $AppUrl
-
-  if (-not $apiReady -or -not $webReady) {
-    Show-ToastBalloon $AppTitle "Starting $AppTitle..."
-  }
-
-  if (-not $apiReady) {
-    Write-LaunchLog "Starting API on port $ApiPort for $BrandName ($DbFile)..."
-    $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"SESSION_COOKIE_NAME=$CookieName`" && set `"BRAND_NAME=$BrandName`" && set `"BRAND_TAGLINE=$BrandTag`" && set `"BRAND_SUBTAGLINE=$BrandSub`" && set `"BRAND_ADDRESS=$BrandAddr`" && set `"BRAND_EMAIL=$BrandEmail`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd watch src/server.ts > `"$ApiLog`" 2>&1"
-    Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
-  }
-
-  if (-not $webReady) {
-    Write-LaunchLog "Starting Frontend on port $WebPort ($BrandName)..."
-    $webCmd = "set `"API_URL=$ApiUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && set `"NEXT_PUBLIC_BRAND_NAME=$BrandName`" && set `"NEXT_PUBLIC_BRAND_TAGLINE=$BrandTag`" && set `"NEXT_PUBLIC_BRAND_SUBTAGLINE=$BrandSub`" && set `"NEXT_PUBLIC_BRAND_ADDRESS=$BrandAddr`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
-    Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
-  }
-
-  # Wait for API, Next.js page, AND Next->API proxy to return HTTP 200 before opening window
-  $ready = $false
-  $deadline = (Get-Date).AddSeconds(60)
-  while ((Get-Date) -lt $deadline) {
-    $a = Test-HttpOk "$ApiUrl/api/health"
-    $w = Test-HttpOk $AppUrl
-    $p = Test-HttpOk "$AppUrl/api/health"
-    if ($a -and $w -and $p) {
-      $ready = $true
-      break
+  # 4. Serialize concurrent shortcut clicks per brand so rapid double-clicks never double-spawn servers
+  $mutex = New-Object System.Threading.Mutex($false, "SpiceERP_Launch_${WebPort}_${ApiPort}")
+  $lockHeld = $false
+  try {
+    try {
+      $lockHeld = $mutex.WaitOne(60000)
+    } catch [System.Threading.AbandonedMutexException] {
+      $lockHeld = $true
     }
-    Start-Sleep -Milliseconds 600
+
+    if ($codeUpdated -or $ForceRestart) {
+      Write-LaunchLog 'Restarting Desktop servers for updated code...'
+      Stop-PortListener -Port $ApiPort
+      Stop-PortListener -Port $WebPort
+      $desktopCacheDir = Join-Path (Join-Path $RepoDir 'frontend') '.next-desktop'
+      if (Test-Path -LiteralPath $desktopCacheDir) {
+        Remove-Item -LiteralPath $desktopCacheDir -Recurse -Force -ErrorAction SilentlyContinue
+      }
+    }
+
+    $apiReady = Test-HttpOk "$ApiProbeUrl/api/health"
+    $webReady = $apiReady -and (Test-HttpOk $WebProbeUrl) -and (Test-HttpOk "$WebProbeUrl/api/health")
+
+    if (-not $apiReady -or -not $webReady) {
+      Show-ToastBalloon $AppTitle "Starting $AppTitle..."
+    }
+
+    if (-not $apiReady) {
+      # Ensure no wedged/orphan process is still holding the API port
+      Stop-PortListener -Port $ApiPort
+      Write-LaunchLog "Starting API on port $ApiPort for $BrandName ($DbFile)..."
+      $apiCmd = "set `"DATABASE_URL=$DbUrl`" && set `"PORT=$ApiPort`" && set `"SESSION_COOKIE_NAME=$CookieName`" && set `"BRAND_NAME=$BrandName`" && set `"BRAND_TAGLINE=$BrandTag`" && set `"BRAND_SUBTAGLINE=$BrandSub`" && set `"BRAND_ADDRESS=$BrandAddr`" && set `"BRAND_EMAIL=$BrandEmail`" && set `"AUTH_SECRET=isra-spices-idukki-local-auth-secret-2026`" && node_modules\.bin\tsx.cmd src/server.ts > `"$ApiLog`" 2>&1"
+      Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $apiCmd -WorkingDirectory (Join-Path $RepoDir 'backend') -WindowStyle Hidden | Out-Null
+
+      $apiDeadline = (Get-Date).AddSeconds(30)
+      while ((Get-Date) -lt $apiDeadline) {
+        if (Test-HttpOk "$ApiProbeUrl/api/health") {
+          $apiReady = $true
+          break
+        }
+        Start-Sleep -Milliseconds 400
+      }
+      if (-not $apiReady) {
+        Write-LaunchLog "Timed out waiting for API readiness on port $ApiPort."
+        Show-ErrorPopup "$AppTitle API could not start within 30 seconds.`nCheck log at:`n$ApiLog"
+        exit 1
+      }
+    }
+
+    $webHealthy = (Test-HttpOk $WebProbeUrl) -and (Test-HttpOk "$WebProbeUrl/api/health")
+    if (-not $webHealthy) {
+      # Ensure no broken/hung frontend process is holding the Web port (e.g. failed proxy/build)
+      Stop-PortListener -Port $WebPort
+      Write-LaunchLog "Starting Frontend on port $WebPort ($BrandName)..."
+      $webCmd = "set `"API_URL=$ApiProbeUrl`" && set `"NEXT_DIST_DIR=.next-desktop`" && set `"NEXT_PUBLIC_BRAND_NAME=$BrandName`" && set `"NEXT_PUBLIC_BRAND_TAGLINE=$BrandTag`" && set `"NEXT_PUBLIC_BRAND_SUBTAGLINE=$BrandSub`" && set `"NEXT_PUBLIC_BRAND_ADDRESS=$BrandAddr`" && node_modules\.bin\next.cmd dev -p $WebPort > `"$WebLog`" 2>&1"
+      Start-Process -FilePath 'cmd.exe' -ArgumentList '/c', $webCmd -WorkingDirectory (Join-Path $RepoDir 'frontend') -WindowStyle Hidden | Out-Null
+    }
+
+    # Wait for API, Next.js page, static icon, AND Next->API proxy to return HTTP 200 before opening window
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds(90)
+    while ((Get-Date) -lt $deadline) {
+      $a = Test-HttpOk "$ApiProbeUrl/api/health"
+      $w = Test-HttpOk $WebProbeUrl
+      $p = Test-HttpOk "$WebProbeUrl/api/health"
+      if ($a -and $w -and $p) {
+        $ready = $true
+        break
+      }
+      Start-Sleep -Milliseconds 600
+    }
+
+    if (-not $ready) {
+      Write-LaunchLog 'Timed out waiting for API/Web readiness.'
+      Show-ErrorPopup "$AppTitle could not start within 90 seconds.`nCheck logs at:`n$ApiLog`n$WebLog"
+      exit 1
+    }
+  } finally {
+    if ($lockHeld) {
+      try { $mutex.ReleaseMutex() } catch { }
+    }
+    try { $mutex.Dispose() } catch { }
   }
 
-  if (-not $ready) {
-    Write-LaunchLog 'Timed out waiting for API/Web readiness.'
-    Show-ErrorPopup "$AppTitle could not start within 60 seconds.`nCheck logs at:`n$DataDir\api.log`n$DataDir\web.log"
-    exit 1
-  }
-
-  Write-LaunchLog "Servers ready at $AppUrl (API: $ApiUrl). Launching window..."
+  Write-LaunchLog "Servers ready at $AppUrl (API: $ApiProbeUrl). Launching window..."
 
   if (-not $NoBrowser) {
     $edgePaths = @(

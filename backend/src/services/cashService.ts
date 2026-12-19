@@ -46,13 +46,13 @@ export async function addOrAdjustCash(userId: number, input: CashAdjustmentInput
       description: desc,
       lines: isInflow
         ? [
-            { accountCode: input.accountCode, debit: amount, narration: desc },
-            { accountCode: ACCOUNT_CODES.OWNER_CAPITAL, credit: amount, narration: 'Owner Capital Contribution' },
-          ]
+          { accountCode: input.accountCode, debit: amount, narration: desc },
+          { accountCode: ACCOUNT_CODES.OWNER_CAPITAL, credit: amount, narration: 'Owner Capital Contribution' },
+        ]
         : [
-            { accountCode: ACCOUNT_CODES.OWNER_CAPITAL, debit: amount, narration: 'Capital Adjustment Out' },
-            { accountCode: input.accountCode, credit: amount, narration: desc },
-          ],
+          { accountCode: ACCOUNT_CODES.OWNER_CAPITAL, debit: amount, narration: 'Capital Adjustment Out' },
+          { accountCode: input.accountCode, credit: amount, narration: desc },
+        ],
     });
 
     const updatedAcc = await tx.account.findUnique({
@@ -143,7 +143,7 @@ export async function getCashSummaryAndLedger(userId: number, accountCodeFilter?
   const salesAdvance = round2(customerAdvAgg._sum.advanceBalance ?? 0);
   const purchaseAdvance = round2(supplierAdvAgg._sum.advanceBalance ?? 0);
   const netCashAndDues = round2(
-    cashInHand + bankBalance + salesDue - purchaseDue + salesAdvance - purchaseAdvance
+    cashInHand + bankBalance + salesDue - purchaseDue - salesAdvance + purchaseAdvance
   );
   const stockValue = round2(
     productsWithValuation.reduce((sum, p) => sum + (p.fifoStockValue || 0), 0)

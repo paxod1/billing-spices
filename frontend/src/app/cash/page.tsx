@@ -46,7 +46,7 @@ export default function CashPage() {
     const q = accountFilter !== 'ALL' ? `?accountCode=${accountFilter}` : '';
     apiGet<CashResponse>(`/api/cash${q}`)
       .then(setData)
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => setLoading(false));
   }, [refreshTick, accountFilter]);
 
@@ -107,7 +107,7 @@ export default function CashPage() {
         <KpiCard
           label="Total Capital Amount"
           value={formatINR(data?.totalCapitalAmount ?? 0)}
-          subtext="Money We Have + Stock Value"
+          subtext="Net Funds & Dues + Stock Value"
           tone={(data?.totalCapitalAmount ?? 0) >= 0 ? 'brand' : 'rose'}
           icon={<Landmark className="w-4 h-4 text-[#689D4B]" />}
         />
@@ -121,7 +121,7 @@ export default function CashPage() {
               Total Capital Calculation Breakdown
             </h2>
             <p className="text-[11px] text-slate-500">
-              (Cash + Bank + Sales Due − Purchase Due + Sales Advance − Purchase Advance) + Stock Value
+              (Cash + Bank + Sales Due − Purchase Due − Sales Advance + Purchase Advance) + Stock Value
             </p>
           </div>
           <div className="text-sm font-bold text-[#43682F] tabular-nums">
@@ -153,15 +153,15 @@ export default function CashPage() {
               {formatINR(data?.purchaseDue ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
-            <div className="text-[11px] text-emerald-700">+ Sales Advance</div>
-            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
+          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+            <div className="text-[11px] text-rose-700">− Sales Advance</div>
+            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
               {formatINR(data?.salesAdvance ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
-            <div className="text-[11px] text-rose-700">− Purchase Advance</div>
-            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
+          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+            <div className="text-[11px] text-emerald-700">+ Purchase Advance</div>
+            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
               {formatINR(data?.purchaseAdvance ?? 0)}
             </div>
           </div>
@@ -210,11 +210,10 @@ export default function CashPage() {
               key={tab.id}
               type="button"
               onClick={() => setAccountFilter(tab.id as 'ALL' | '1000' | '1010')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${
-                accountFilter === tab.id
-                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                  : 'text-slate-600'
-              }`}
+              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${accountFilter === tab.id
+                ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                : 'text-slate-600'
+                }`}
             >
               {tab.label}
             </button>

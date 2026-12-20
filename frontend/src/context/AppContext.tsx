@@ -14,6 +14,7 @@ export type ActiveModalType =
   | 'SALES_PAYMENT'
   | 'NEW_EXPENSE'
   | 'OWNER_DRAWING'
+  | 'DRAWING_REFUND'
   | 'NEW_PRODUCT'
   | 'NEW_SUPPLIER'
   | 'EDIT_SUPPLIER'
@@ -24,6 +25,7 @@ export interface ModalPayload {
   supplierId?: number;
   customerId?: number;
   partnerId?: number;
+  drawingId?: number;
   salesInvoiceId?: number;
   purchaseInvoiceId?: number;
   cashMode?: 'OPENING_CASH' | 'ADD_CAPITAL' | 'ADJUST_OUT';

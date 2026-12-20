@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import dynamic from 'next/dynamic';
-import { Plus, ReceiptText, UserCheck, TrendingUp, Wallet } from 'lucide-react';
+import { Plus, ReceiptText, UserCheck, TrendingUp, Wallet, RotateCcw } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR, round2 } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
@@ -149,6 +149,13 @@ export default function ExpensesDrawingsProfitPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => openModal('DRAWING_REFUND')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#F4F9F1] border border-[#C9E2BA] hover:bg-[#E5F1DE] rounded-lg text-[#43682F]"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-[#689D4B]" /> Refund Withdrawal
+          </button>
           <button
             type="button"
             onClick={() => openModal('OWNER_DRAWING')}
@@ -498,21 +505,22 @@ export default function ExpensesDrawingsProfitPage() {
                     Reason / Purpose
                   </th>
                   <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Paid From</th>
-                  <th className="text-right px-4 py-2.5 font-semibold whitespace-nowrap">
+                  <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">
                     Withdrawn (₹)
                   </th>
+                  <th className="text-right px-4 py-2.5 font-semibold whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {loading ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
+                    <td colSpan={7} className="p-8 text-center text-slate-400">
                       Loading drawings...
                     </td>
                   </tr>
                 ) : filteredDrawings.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="p-8 text-center text-slate-400">
+                    <td colSpan={7} className="p-8 text-center text-slate-400">
                       No owner drawings recorded.
                     </td>
                   </tr>
@@ -535,13 +543,38 @@ export default function ExpensesDrawingsProfitPage() {
                         )}
                       </td>
                       <td className="px-3 py-2.5 font-medium text-slate-800 min-w-[180px]">
-                        {d.reason}
+                        <div>{d.reason}</div>
+                        {d.notes && (
+                          <div className="text-[11px] font-normal text-slate-500 mt-0.5">
+                            {d.notes}
+                          </div>
+                        )}
                       </td>
                       <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
                         {d.account.name}
                       </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                      <td className="px-3 py-2.5 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
                         {formatINR(d.amount)}
+                      </td>
+                      <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                        {d.amount > 0.005 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openModal('DRAWING_REFUND', {
+                                drawingId: d.id,
+                                partnerId: d.partnerId || undefined,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold bg-[#F4F9F1] text-[#43682F] border border-[#C9E2BA] rounded-md hover:bg-[#E5F1DE]"
+                          >
+                            <RotateCcw className="w-3 h-3" /> Refund
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            REFUNDED
+                          </span>
+                        )}
                       </td>
                     </tr>
                   ))

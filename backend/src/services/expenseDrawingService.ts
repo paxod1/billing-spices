@@ -151,6 +151,99 @@ export async function createOwnerDrawing(userId: number, input: CreateOwnerDrawi
   });
 }
 
+export interface RefundOwnerDrawingInput {
+  drawingId: number;
+  date: Date;
+  amount: number;
+  accountCode?: string; // '1000' or '1010'
+  notes?: string;
+}
+
+export async function refundOwnerDrawing(userId: number, input: RefundOwnerDrawingInput) {
+  const amount = round2(input.amount);
+  if (amount <= 0) {
+    throw new Error('Refund amount must be greater than zero.');
+  }
+
+  const accountCode = input.accountCode || ACCOUNT_CODES.CASH_IN_HAND;
+
+  return prisma.$transaction(async (tx) => {
+    const drawing = await tx.ownerDrawing.findFirst({
+      where: { id: input.drawingId, userId },
+      include: { partner: true, account: true },
+    });
+    if (!drawing) {
+      throw new Error('Selected withdrawal record not found.');
+    }
+    if (drawing.amount <= 0.005) {
+      throw new Error(`Withdrawal ${drawing.drawingNumber} has already been fully refunded.`);
+    }
+    if (amount > drawing.amount + 0.005) {
+      throw new Error(
+        `Refund amount ₹${amount.toLocaleString('en-IN')} exceeds remaining withdrawn amount ₹${round2(drawing.amount).toLocaleString('en-IN')} for ${drawing.drawingNumber}.`
+      );
+    }
+
+    const cashAccount = await tx.account.findUnique({
+      where: { userId_code: { userId, code: accountCode } },
+    });
+    if (!cashAccount) {
+      throw new Error('Receiving cash/bank account not found.');
+    }
+
+    const actualRefund = Math.min(amount, drawing.amount);
+    const remainingWithdrawn = round2(Math.max(0, drawing.amount - actualRefund));
+    const finalAmount = remainingWithdrawn <= 0.005 ? 0 : remainingWithdrawn;
+
+    const personLabel = drawing.partner?.name || drawing.takenFor || 'Owner';
+    const refundDateStr = input.date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    });
+    const refundAuditNote = `Refunded ₹${actualRefund.toLocaleString('en-IN')} into ${cashAccount.name} on ${refundDateStr}${
+      input.notes?.trim() ? ` (${input.notes.trim()})` : ''
+    }`;
+    const updatedNotes = drawing.notes?.trim()
+      ? `${drawing.notes.trim()} | ${refundAuditNote}`
+      : refundAuditNote;
+
+    const updatedDrawing = await tx.ownerDrawing.update({
+      where: { id: drawing.id },
+      data: {
+        amount: finalAmount,
+        notes: updatedNotes,
+      },
+      include: { account: true, partner: true },
+    });
+
+    await postJournalEntry(tx, userId, {
+      date: input.date,
+      referenceType: 'DRAWING_REFUND',
+      referenceId: drawing.drawingNumber,
+      description: `Withdrawal Refund for ${drawing.drawingNumber} (${personLabel} — ${drawing.reason})`,
+      lines: [
+        {
+          accountCode: cashAccount.code,
+          debit: actualRefund,
+          narration: `Refund added to ${cashAccount.name} from ${personLabel} — ${drawing.drawingNumber}`,
+        },
+        {
+          accountCode: ACCOUNT_CODES.OWNER_DRAWINGS,
+          credit: actualRefund,
+          narration: `Reduced withdrawal (${drawing.reason}) — ${drawing.drawingNumber}`,
+        },
+      ],
+    });
+
+    return {
+      drawing: updatedDrawing,
+      refundedAmount: actualRefund,
+      remainingWithdrawnAmount: finalAmount,
+    };
+  });
+}
+
 function getMonthKey(date: Date): string {
   const d = new Date(date);
   const y = d.getFullYear();
@@ -267,6 +360,7 @@ export async function getMonthlyProfitVsWithdrawal(userId: number, year?: number
   const byPersonMap = new Map<string, { person: string; count: number; totalAmount: number }>();
 
   for (const d of filteredDrawings) {
+    if (d.amount <= 0.005) continue;
     const rKey = d.reason.trim();
     const rPrev = byReasonMap.get(rKey) || { reason: rKey, count: 0, totalAmount: 0 };
     rPrev.count += 1;

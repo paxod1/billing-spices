@@ -19,6 +19,7 @@ import {
   createExpense,
   createOwnerDrawing,
   getMonthlyProfitVsWithdrawal,
+  refundOwnerDrawing,
 } from '../services/expenseDrawingService';
 
 const router = Router();
@@ -462,6 +463,27 @@ router.post('/drawings', async (req, res, next) => {
       date: parsed.date ? new Date(parsed.date) : new Date(),
     });
     res.status(201).json(drawing);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/drawings/refund', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const schema = z.object({
+      drawingId: z.number().int().positive(),
+      date: z.string().optional(),
+      amount: z.number().positive(),
+      accountCode: z.enum(['1000', '1010']).default('1000'),
+      notes: z.string().optional(),
+    });
+    const parsed = schema.parse(req.body);
+    const result = await refundOwnerDrawing(userId, {
+      ...parsed,
+      date: parsed.date ? new Date(parsed.date) : new Date(),
+    });
+    res.status(201).json(result);
   } catch (err) {
     next(err);
   }

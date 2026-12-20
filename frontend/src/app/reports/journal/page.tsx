@@ -123,6 +123,7 @@ export default function JournalEntriesPage() {
             { value: 'SALES_PAYMENT', label: 'Sales Receipt' },
             { value: 'EXPENSE', label: 'Expense' },
             { value: 'OWNER_DRAWING', label: 'Owner Drawing' },
+            { value: 'DRAWING_REFUND', label: 'Drawing Refund' },
             { value: 'STOCK_LOSS', label: 'Stock Loss / Adjustment' },
           ]}
         />

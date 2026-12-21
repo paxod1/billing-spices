@@ -533,15 +533,17 @@ export interface RecordPurchasePaymentInput {
   accountCode: string; // '1000' or '1010'
   notes?: string;
   allocations?: PurchasePaymentAllocation[];
+  openingAmount?: number;
   advanceAmount?: number;
 }
 
 export async function recordPurchasePayment(userId: number, input: RecordPurchasePaymentInput) {
   const validAllocations = (input.allocations || []).filter((a) => round2(a.amount) > 0);
+  const openingAmount = round2(Math.max(0, input.openingAmount || 0));
   const advanceAmount = round2(Math.max(0, input.advanceAmount || 0));
 
-  if (validAllocations.length === 0 && advanceAmount <= 0) {
-    throw new Error('Enter a paying amount for an invoice or a Supplier Advance amount.');
+  if (validAllocations.length === 0 && openingAmount <= 0 && advanceAmount <= 0) {
+    throw new Error('Enter a paying amount for an invoice, opening balance, or a Supplier Advance.');
   }
 
   return prisma.$transaction(async (tx) => {
@@ -556,7 +558,7 @@ export async function recordPurchasePayment(userId: number, input: RecordPurchas
     if (!cashAccount) throw new Error('Payment account not found.');
 
     const invoicesPaying = round2(validAllocations.reduce((s, a) => s + round2(a.amount), 0));
-    const totalPaying = round2(invoicesPaying + advanceAmount);
+    const totalPaying = round2(openingAmount + invoicesPaying + advanceAmount);
     if (cashAccount.balance + 0.005 < totalPaying) {
       throw new Error(
         `Insufficient balance in ${cashAccount.name} (Available: ₹${round2(cashAccount.balance).toLocaleString('en-IN')}, Needed: ₹${totalPaying.toLocaleString('en-IN')}). Please add Cash/Capital first.`
@@ -565,6 +567,75 @@ export async function recordPurchasePayment(userId: number, input: RecordPurchas
 
     const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
     const createdPayments = [];
+
+    if (openingAmount > 0) {
+      const openingPaidAgg = await tx.purchasePayment.aggregate({
+        where: {
+          userId,
+          supplierId: supplier.id,
+          purchaseInvoiceId: null,
+          isAdvance: false,
+        },
+        _sum: { amount: true },
+      });
+      const openingDue = round2(
+        Math.max(0, (supplier.openingBalance || 0) - (openingPaidAgg._sum.amount || 0))
+      );
+      if (openingAmount > openingDue + 0.01) {
+        throw new Error(
+          `Opening payment ₹${openingAmount} exceeds opening balance due ₹${openingDue} for ${supplier.name}.`
+        );
+      }
+
+      const actualOpeningPay = Math.min(openingAmount, openingDue);
+      const paymentNumber = await generateNextNumber(
+        tx,
+        userId,
+        'PAY',
+        'purchasePayment',
+        'paymentNumber'
+      );
+      const openingPayment = await tx.purchasePayment.create({
+        data: {
+          userId,
+          paymentNumber,
+          supplierId: supplier.id,
+          purchaseInvoiceId: null,
+          accountId: cashAccount.id,
+          paymentDate: input.paymentDate,
+          amount: actualOpeningPay,
+          isAdvance: false,
+          paymentMode,
+          notes: input.notes?.trim() || 'Against Opening Payable Balance',
+        },
+        include: {
+          purchaseInvoice: true,
+          supplier: true,
+          account: true,
+        },
+      });
+
+      await postJournalEntry(tx, userId, {
+        date: input.paymentDate,
+        referenceType: 'PURCHASE_PAYMENT',
+        referenceId: paymentNumber,
+        description: `Vendor Payment ${paymentNumber} to ${supplier.name} for Opening Payable Balance`,
+        lines: [
+          {
+            accountCode: ACCOUNT_CODES.ACCOUNTS_PAYABLE,
+            debit: actualOpeningPay,
+            narration: `Settled Opening Balance (${supplier.name})`,
+          },
+          {
+            accountCode: cashAccount.code,
+            credit: actualOpeningPay,
+            narration: `Paid via ${cashAccount.name} — ${paymentNumber}`,
+          },
+        ],
+      });
+
+      createdPayments.push(openingPayment);
+    }
 
     for (const alloc of validAllocations) {
       const amount = round2(alloc.amount);

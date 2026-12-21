@@ -724,6 +724,18 @@ export async function recordSalesPayment(userId: number, input: RecordSalesPayme
     });
     if (!cashAccount) throw new Error('Receiving cash/bank account not found.');
 
+    const openingPaidAgg = await tx.salesPayment.aggregate({
+      where: {
+        userId,
+        customerId: customer.id,
+        salesInvoiceId: null,
+        isAdvance: false,
+      },
+      _sum: { amount: true },
+    });
+    const openingPaidBefore = round2(openingPaidAgg._sum.amount || 0);
+    const openingDueBefore = round2(Math.max(0, (customer.openingBalance || 0) - openingPaidBefore));
+
     // Fetch all pending invoices for this customer from oldest to latest (FIFO)
     const pendingInvoices = await tx.salesInvoice.findMany({
       where: {
@@ -734,14 +746,72 @@ export async function recordSalesPayment(userId: number, input: RecordSalesPayme
       orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
     });
 
-    const totalPendingBefore = round2(
+    const invoicesPendingBefore = round2(
       pendingInvoices.reduce((sum, inv) => sum + inv.balanceDue, 0)
     );
+    const totalPendingBefore = round2(openingDueBefore + invoicesPendingBefore);
     const paymentMode = cashAccount.code === ACCOUNT_CODES.BANK_UPI ? 'BANK_UPI' : 'CASH';
 
     let remainingAmount = amount;
     let settledTotal = 0;
     const createdReceipts = [];
+
+    // Settle Opening Receivable Balance first (FIFO before newer invoices)
+    if (openingDueBefore > 0.005 && remainingAmount > 0.005) {
+      const payForOpening = round2(Math.min(remainingAmount, openingDueBefore));
+      if (payForOpening > 0) {
+        const receiptNumber = await generateNextNumber(
+          tx,
+          userId,
+          'RCP',
+          'salesPayment',
+          'receiptNumber'
+        );
+
+        const openingReceipt = await tx.salesPayment.create({
+          data: {
+            userId,
+            receiptNumber,
+            customerId: customer.id,
+            salesInvoiceId: null,
+            accountId: cashAccount.id,
+            paymentDate: input.paymentDate,
+            amount: payForOpening,
+            isAdvance: false,
+            paymentMode,
+            notes: input.notes?.trim() || 'Against Opening Receivable Balance',
+          },
+          include: {
+            customer: true,
+            salesInvoice: true,
+            account: true,
+          },
+        });
+
+        await postJournalEntry(tx, userId, {
+          date: input.paymentDate,
+          referenceType: 'SALES_PAYMENT',
+          referenceId: receiptNumber,
+          description: `Customer Receipt ${receiptNumber} from ${customer.name} for Opening Receivable Balance`,
+          lines: [
+            {
+              accountCode: cashAccount.code,
+              debit: payForOpening,
+              narration: `Received into ${cashAccount.name} — ${receiptNumber}`,
+            },
+            {
+              accountCode: ACCOUNT_CODES.ACCOUNTS_RECEIVABLE,
+              credit: payForOpening,
+              narration: `Settled Opening Balance (${customer.name})`,
+            },
+          ],
+        });
+
+        createdReceipts.push(openingReceipt);
+        settledTotal = round2(settledTotal + payForOpening);
+        remainingAmount = round2(remainingAmount - payForOpening);
+      }
+    }
 
     for (const inv of pendingInvoices) {
       if (remainingAmount <= 0.005) break;

@@ -12,6 +12,10 @@ import { useApp } from '@/context/AppContext';
 interface Customer {
   id: number;
   name: string;
+  createdAt?: string;
+  openingBalance?: number;
+  openingPaidAmount?: number;
+  openingBalanceDue?: number;
   advanceBalance?: number;
   balanceDue?: number;
 }
@@ -99,18 +103,32 @@ export function SalesPaymentModal() {
       );
   }, [invoices, selectedCustomerId]);
 
-  const totalPending = useMemo(() => {
+  const openingDue = useMemo(() => {
+    return round2(Math.max(0, selectedCustomer?.openingBalanceDue || 0));
+  }, [selectedCustomer]);
+
+  const invoicesPendingTotal = useMemo(() => {
     return round2(customerPendingInvoices.reduce((s, inv) => s + inv.balanceDue, 0));
   }, [customerPendingInvoices]);
+
+  const totalPending = useMemo(() => {
+    return round2(openingDue + invoicesPendingTotal);
+  }, [openingDue, invoicesPendingTotal]);
 
   const typedAmount = useMemo(() => {
     const n = Number(amount);
     return Number.isFinite(n) && n > 0 ? round2(n) : 0;
   }, [amount]);
 
-  // Live FIFO allocation preview (oldest invoice -> newest invoice) + excess advance calculation
+  // Live FIFO allocation preview (Opening Balance first, then oldest invoice -> newest invoice) + excess advance calculation
   const allocationPreview = useMemo(() => {
     let rem = typedAmount;
+
+    const openingPaidNow =
+      openingDue > 0.005 && rem > 0.005 ? round2(Math.min(rem, openingDue)) : 0;
+    const openingNewBalance = round2(Math.max(0, openingDue - openingPaidNow));
+    rem = round2(Math.max(0, rem - openingPaidNow));
+
     const rows = customerPendingInvoices.map((inv) => {
       const paidNow = rem > 0.005 ? round2(Math.min(rem, inv.balanceDue)) : 0;
       const newBalance = round2(Math.max(0, inv.balanceDue - paidNow));
@@ -121,17 +139,19 @@ export function SalesPaymentModal() {
         newBalance,
       };
     });
-    const settledTotal = round2(rows.reduce((s, r) => s + r.paidNow, 0));
+    const settledTotal = round2(openingPaidNow + rows.reduce((s, r) => s + r.paidNow, 0));
     const balanceLeft = round2(Math.max(0, totalPending - settledTotal));
     const advanceCredit = round2(Math.max(0, typedAmount - totalPending));
 
     return {
+      openingPaidNow,
+      openingNewBalance,
       rows,
       settledTotal,
       balanceLeft,
       advanceCredit,
     };
-  }, [customerPendingInvoices, typedAmount, totalPending]);
+  }, [openingDue, customerPendingInvoices, typedAmount, totalPending]);
 
   const pendingByCustomer = useMemo(() => {
     const map = new Map<number, { count: number; total: number }>();
@@ -144,6 +164,10 @@ export function SalesPaymentModal() {
     }
     return map;
   }, [invoices]);
+
+  const customersWithOpeningDue = useMemo(() => {
+    return customers.filter((c) => round2(c.openingBalanceDue || 0) > 0.005);
+  }, [customers]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,10 +241,18 @@ export function SalesPaymentModal() {
           placeholder="-- Choose Customer --"
           options={customers.map((c) => {
             const p = pendingByCustomer.get(c.id);
+            const opDue = round2(c.openingBalanceDue || 0);
+            const totalDue = round2(opDue + (p?.total ?? 0));
             const adv = round2(c.advanceBalance || 0);
             const subParts: string[] = [];
-            if (p && p.total > 0) subParts.push(`Pending: ${formatINR(p.total)} (${p.count})`);
-            else subParts.push('No pending invoices');
+            if (totalDue > 0.005) {
+              const detailParts: string[] = [];
+              if (opDue > 0.005) detailParts.push('Opening');
+              if (p && p.count > 0) detailParts.push(`${p.count} inv`);
+              subParts.push(`Pending: ${formatINR(totalDue)} (${detailParts.join(' + ')})`);
+            } else {
+              subParts.push('No pending due');
+            }
             if (adv > 0) subParts.push(`Advance: ${formatINR(adv)}`);
             return {
               value: String(c.id),
@@ -232,18 +264,18 @@ export function SalesPaymentModal() {
         />
       </div>
 
-      {/* Overview Table of Pending Invoices across all customers when none chosen yet */}
+      {/* Overview Table of Pending Receivables across all customers when none chosen yet */}
       {!selectedCustomer && (
         <div className="border border-slate-200 rounded-lg overflow-hidden max-h-60 overflow-y-auto">
-          {invoices.length === 0 ? (
+          {invoices.length === 0 && customersWithOpeningDue.length === 0 ? (
             <div className="p-6 text-center text-xs text-emerald-700 bg-emerald-50/50">
-              All customer invoices are currently settled! Select any customer above to record an advance receipt.
+              All customer balances and invoices are currently settled! Select any customer above to record an advance receipt.
             </div>
           ) : (
             <table className="w-full text-xs">
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
                 <tr>
-                  <th className="text-left px-3 py-2 font-semibold">Invoice #</th>
+                  <th className="text-left px-3 py-2 font-semibold">Ref #</th>
                   <th className="text-left px-3 py-2 font-semibold">Date (Oldest First)</th>
                   <th className="text-left px-3 py-2 font-semibold">Customer</th>
                   <th className="text-left px-2 py-2 font-semibold">Status</th>
@@ -252,6 +284,35 @@ export function SalesPaymentModal() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
+                {customersWithOpeningDue.map((c) => {
+                  const opDue = round2(c.openingBalanceDue || 0);
+                  const opPaid = round2(c.openingPaidAmount || 0);
+                  return (
+                    <tr
+                      key={`op-${c.id}`}
+                      onClick={() => {
+                        setSelectedCustomerId(String(c.id));
+                        setAmount('');
+                      }}
+                      className="cursor-pointer bg-white hover:bg-[#F4F9F1] transition-colors"
+                    >
+                      <td className="px-3 py-2 font-semibold text-slate-900">OPENING</td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {c.createdAt ? formatDate(c.createdAt) : 'Opening Balance'}
+                      </td>
+                      <td className="px-3 py-2 font-medium text-slate-800">{c.name}</td>
+                      <td className="px-2 py-2">
+                        <StatusBadge status={opPaid > 0 ? 'PARTIAL' : 'UNPAID'} />
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                        {formatINR(c.openingBalance || opDue)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-rose-700">
+                        {formatINR(opDue)}
+                      </td>
+                    </tr>
+                  );
+                })}
                 {invoices.map((inv) => (
                   <tr
                     key={inv.id}
@@ -303,8 +364,16 @@ export function SalesPaymentModal() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div className="bg-white p-3 rounded-lg border border-rose-200">
               <div className="text-slate-500 text-[11px]">
-                Total Pending ({customerPendingInvoices.length} invoice
-                {customerPendingInvoices.length === 1 ? '' : 's'})
+                Total Pending (
+                {[
+                  openingDue > 0.005 ? 'Opening Due' : '',
+                  customerPendingInvoices.length > 0
+                    ? `${customerPendingInvoices.length} invoice${customerPendingInvoices.length === 1 ? '' : 's'}`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' + ') || '0 invoices'}
+                )
               </div>
               <div className="text-base font-bold text-rose-700 mt-0.5 tabular-nums">
                 {formatINR(totalPending)}
@@ -337,13 +406,13 @@ export function SalesPaymentModal() {
             )}
           </div>
 
-          {/* Pending Invoices FIFO Breakdown Table */}
-          {customerPendingInvoices.length > 0 && (
+          {/* Pending Opening Balance & Invoices FIFO Breakdown Table */}
+          {(openingDue > 0.005 || customerPendingInvoices.length > 0) && (
             <div className="border border-slate-200 rounded-lg overflow-hidden bg-white max-h-52 overflow-y-auto">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 sticky top-0">
                   <tr>
-                    <th className="text-left px-3 py-2 font-semibold">Invoice #</th>
+                    <th className="text-left px-3 py-2 font-semibold">Ref #</th>
                     <th className="text-left px-3 py-2 font-semibold">Date</th>
                     <th className="text-right px-3 py-2 font-semibold">Total</th>
                     <th className="text-right px-3 py-2 font-semibold">Pending Due</th>
@@ -354,6 +423,34 @@ export function SalesPaymentModal() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
+                  {openingDue > 0.005 && (
+                    <tr
+                      className={
+                        allocationPreview.openingPaidNow > 0 ? 'bg-[#F4F9F1]/60' : 'bg-white'
+                      }
+                    >
+                      <td className="px-3 py-2 font-semibold text-slate-900">
+                        OPENING (Opening Balance)
+                      </td>
+                      <td className="px-3 py-2 text-slate-600">
+                        {selectedCustomer.createdAt ? formatDate(selectedCustomer.createdAt) : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                        {formatINR(selectedCustomer.openingBalance || openingDue)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums font-medium text-rose-700">
+                        {formatINR(openingDue)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums font-bold text-[#43682F]">
+                        {allocationPreview.openingPaidNow > 0
+                          ? formatINR(allocationPreview.openingPaidNow)
+                          : '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums font-semibold text-slate-800">
+                        {formatINR(allocationPreview.openingNewBalance)}
+                      </td>
+                    </tr>
+                  )}
                   {allocationPreview.rows.map((row) => (
                     <tr
                       key={row.id}

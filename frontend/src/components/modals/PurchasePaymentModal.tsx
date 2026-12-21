@@ -12,6 +12,10 @@ import { useApp } from '@/context/AppContext';
 interface Supplier {
   id: number;
   name: string;
+  createdAt?: string;
+  openingBalance?: number;
+  openingPaidAmount?: number;
+  openingBalanceDue?: number;
   advanceBalance?: number;
   balanceDue?: number;
 }
@@ -45,6 +49,7 @@ export function PurchasePaymentModal() {
   const [supplierId, setSupplierId] = useState('');
   const [pendingInvoices, setPendingInvoices] = useState<PurchaseInvoice[]>([]);
   const [allocations, setAllocations] = useState<Record<number, string>>({});
+  const [openingPayAmount, setOpeningPayAmount] = useState('');
   const [advanceAmount, setAdvanceAmount] = useState('');
   const [paymentDate, setPaymentDate] = useState(toDateInputValue());
   const [accountCode, setAccountCode] = useState<'1000' | '1010'>('1000');
@@ -60,6 +65,7 @@ export function PurchasePaymentModal() {
     setAccountCode('1000');
     setNotes('');
     setAllocations({});
+    setOpeningPayAmount('');
     setAdvanceAmount('');
     setPendingInvoices([]);
     apiGet<Supplier[]>('/api/suppliers')
@@ -78,6 +84,7 @@ export function PurchasePaymentModal() {
     if (!open || !supplierId) {
       setPendingInvoices([]);
       setAllocations({});
+      setOpeningPayAmount('');
       setAdvanceAmount('');
       return;
     }
@@ -102,6 +109,16 @@ export function PurchasePaymentModal() {
     [suppliers, supplierId]
   );
 
+  const openingDue = useMemo(
+    () => round2(Math.max(0, selectedSupplier?.openingBalanceDue || 0)),
+    [selectedSupplier]
+  );
+
+  const openingPaying = useMemo(() => {
+    const n = Number(openingPayAmount);
+    return Number.isFinite(n) && n > 0 ? round2(n) : 0;
+  }, [openingPayAmount]);
+
   const invoicesPaying = useMemo(() => {
     return round2(
       Object.values(allocations).reduce((sum, val) => sum + (Number(val) > 0 ? Number(val) : 0), 0)
@@ -114,8 +131,8 @@ export function PurchasePaymentModal() {
   }, [advanceAmount]);
 
   const totalPaying = useMemo(() => {
-    return round2(invoicesPaying + advancePaying);
-  }, [invoicesPaying, advancePaying]);
+    return round2(openingPaying + invoicesPaying + advancePaying);
+  }, [openingPaying, invoicesPaying, advancePaying]);
 
   const availableBalance = accountCode === '1000' ? cashInHand : bankBalance;
 
@@ -125,6 +142,9 @@ export function PurchasePaymentModal() {
       next[inv.id] = String(inv.balanceDue);
     }
     setAllocations(next);
+    if (openingDue > 0.005) {
+      setOpeningPayAmount(String(openingDue));
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -140,8 +160,8 @@ export function PurchasePaymentModal() {
       }))
       .filter((a) => a.amount > 0);
 
-    if (entries.length === 0 && advancePaying <= 0) {
-      setError('Enter an invoice paying amount or a Supplier Advance amount greater than zero.');
+    if (entries.length === 0 && openingPaying <= 0 && advancePaying <= 0) {
+      setError('Enter a paying amount for an invoice, opening balance, or a Supplier Advance.');
       return;
     }
 
@@ -154,6 +174,7 @@ export function PurchasePaymentModal() {
         accountCode,
         notes: notes.trim() || undefined,
         allocations: entries,
+        openingAmount: openingPaying > 0 ? openingPaying : 0,
         advanceAmount: advancePaying > 0 ? advancePaying : 0,
       });
       triggerRefresh();
@@ -199,6 +220,7 @@ export function PurchasePaymentModal() {
             value={supplierId}
             onChange={(val) => {
               setSupplierId(val);
+              setOpeningPayAmount('');
               setAdvanceAmount('');
               setError(null);
             }}
@@ -261,7 +283,7 @@ export function PurchasePaymentModal() {
           <span className="text-xs font-semibold text-slate-800">
             Pending / Partially Paid Purchase Invoices
           </span>
-          {pendingInvoices.length > 0 && (
+          {(pendingInvoices.length > 0 || openingDue > 0.005) && (
             <button
               type="button"
               onClick={handlePayAllFull}
@@ -275,11 +297,11 @@ export function PurchasePaymentModal() {
         <div className="border border-slate-200 rounded-lg overflow-hidden">
           {!supplierId ? (
             <div className="p-5 text-center text-xs text-slate-500">
-              Choose a supplier above to settle invoices or pay a Supplier Advance.
+              Choose a supplier above to settle invoices, opening balance, or pay a Supplier Advance.
             </div>
           ) : fetchingInvoices ? (
             <div className="p-5 text-center text-xs text-slate-500">Loading pending invoices...</div>
-          ) : pendingInvoices.length === 0 ? (
+          ) : pendingInvoices.length === 0 && openingDue <= 0.005 ? (
             <div className="p-4 text-center text-xs text-emerald-700 bg-emerald-50/50">
               No pending invoices for {selectedSupplier?.name}. You can record an{' '}
               <strong>Advance Payment</strong> below for future purchases!
@@ -298,6 +320,51 @@ export function PurchasePaymentModal() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
+                {openingDue > 0.005 && selectedSupplier && (
+                  <tr className="bg-white hover:bg-slate-50/70">
+                    <td className="px-3 py-2.5 font-semibold text-slate-900">
+                      OPENING (Opening Balance)
+                    </td>
+                    <td className="px-3 py-2.5 text-slate-600">
+                      {selectedSupplier.createdAt ? formatDate(selectedSupplier.createdAt) : '—'}
+                    </td>
+                    <td className="px-2 py-2.5">
+                      <StatusBadge
+                        status={(selectedSupplier.openingPaidAmount || 0) > 0 ? 'PARTIAL' : 'UNPAID'}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-700">
+                      {formatINR(selectedSupplier.openingBalance || openingDue)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">
+                      {formatINR(selectedSupplier.openingPaidAmount || 0)}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-rose-700">
+                      {formatINR(openingDue)}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max={openingDue}
+                          placeholder="0.00"
+                          value={openingPayAmount}
+                          onChange={(e) => setOpeningPayAmount(e.target.value)}
+                          className="w-full px-2 py-1 text-right border border-slate-300 rounded-md text-xs font-semibold tabular-nums focus:outline-none focus:border-[#689D4B]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setOpeningPayAmount(String(openingDue))}
+                          className="px-2 py-1 text-[10px] font-semibold bg-[#F4F9F1] text-[#43682F] border border-[#C9E2BA] rounded hover:bg-[#E5F1DE] shrink-0"
+                        >
+                          Full
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                )}
                 {pendingInvoices.map((inv) => (
                   <tr key={inv.id} className="bg-white hover:bg-slate-50/70">
                     <td className="px-3 py-2.5 font-semibold text-slate-900">{inv.invoiceNumber}</td>
@@ -381,9 +448,9 @@ export function PurchasePaymentModal() {
             </div>
 
             <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
-              <span className="text-slate-500">Invoices + Advance:</span>
+              <span className="text-slate-500">Dues + Advance:</span>
               <span className="font-semibold text-slate-800 tabular-nums">
-                {formatINR(invoicesPaying)} + {formatINR(advancePaying)}
+                {formatINR(openingPaying + invoicesPaying)} + {formatINR(advancePaying)}
               </span>
             </div>
 

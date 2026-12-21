@@ -213,13 +213,15 @@ router.post('/purchases/payments', async (req, res, next) => {
           )
           .optional()
           .default([]),
+        openingAmount: z.number().nonnegative().optional(),
         advanceAmount: z.number().nonnegative().optional(),
       })
       .refine(
         (d) =>
           (d.allocations && d.allocations.some((a) => a.amount > 0)) ||
+          (d.openingAmount ?? 0) > 0 ||
           (d.advanceAmount ?? 0) > 0,
-        { message: 'Enter an invoice payment amount or a Supplier Advance amount.' }
+        { message: 'Enter an invoice payment amount, opening balance payment, or Supplier Advance amount.' }
       );
     const parsed = schema.parse(req.body);
     const payments = await recordPurchasePayment(userId, {

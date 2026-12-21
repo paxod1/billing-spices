@@ -113,7 +113,7 @@ export async function getSuppliersWithSummary(userId: number) {
         select: { id: true, totalAmount: true, paidAmount: true, balanceDue: true, status: true },
       },
       purchasePayments: {
-        select: { id: true, amount: true },
+        select: { id: true, amount: true, purchaseInvoiceId: true, isAdvance: true },
       },
     },
     orderBy: { name: 'asc' },
@@ -123,10 +123,17 @@ export async function getSuppliersWithSummary(userId: number) {
     const totalPurchased = round2(
       s.openingBalance + s.purchaseInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0)
     );
-    const totalPaid = round2(s.purchasePayments.reduce((acc, p) => acc + p.amount, 0));
-    const balanceDue = round2(
-      s.openingBalance + s.purchaseInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0)
+    const totalPaid = round2(
+      s.purchasePayments.filter((p) => !p.isAdvance).reduce((acc, p) => acc + p.amount, 0)
     );
+    const openingPaidAmount = round2(
+      s.purchasePayments
+        .filter((p) => !p.purchaseInvoiceId && !p.isAdvance)
+        .reduce((acc, p) => acc + p.amount, 0)
+    );
+    const openingBalanceDue = round2(Math.max(0, s.openingBalance - openingPaidAmount));
+    const invoicesDue = round2(s.purchaseInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0));
+    const balanceDue = round2(openingBalanceDue + invoicesDue);
     return {
       id: s.id,
       name: s.name,
@@ -134,6 +141,8 @@ export async function getSuppliersWithSummary(userId: number) {
       gstin: s.gstin,
       address: s.address,
       openingBalance: s.openingBalance,
+      openingPaidAmount,
+      openingBalanceDue,
       advanceBalance: round2(s.advanceBalance || 0),
       invoiceCount: s.purchaseInvoices.length,
       totalPurchased,
@@ -152,7 +161,7 @@ export async function getCustomersWithSummary(userId: number) {
         select: { id: true, totalAmount: true, paidAmount: true, balanceDue: true, status: true },
       },
       salesPayments: {
-        select: { id: true, amount: true },
+        select: { id: true, amount: true, salesInvoiceId: true, isAdvance: true },
       },
     },
     orderBy: { name: 'asc' },
@@ -162,10 +171,17 @@ export async function getCustomersWithSummary(userId: number) {
     const totalBilled = round2(
       c.openingBalance + c.salesInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0)
     );
-    const totalReceived = round2(c.salesPayments.reduce((acc, p) => acc + p.amount, 0));
-    const balanceDue = round2(
-      c.openingBalance + c.salesInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0)
+    const totalReceived = round2(
+      c.salesPayments.filter((p) => !p.isAdvance).reduce((acc, p) => acc + p.amount, 0)
     );
+    const openingPaidAmount = round2(
+      c.salesPayments
+        .filter((p) => !p.salesInvoiceId && !p.isAdvance)
+        .reduce((acc, p) => acc + p.amount, 0)
+    );
+    const openingBalanceDue = round2(Math.max(0, c.openingBalance - openingPaidAmount));
+    const invoicesDue = round2(c.salesInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0));
+    const balanceDue = round2(openingBalanceDue + invoicesDue);
     return {
       id: c.id,
       name: c.name,
@@ -174,6 +190,8 @@ export async function getCustomersWithSummary(userId: number) {
       shippingAddress: c.shippingAddress,
       gstin: c.gstin,
       openingBalance: c.openingBalance,
+      openingPaidAmount,
+      openingBalanceDue,
       advanceBalance: round2(c.advanceBalance || 0),
       invoiceCount: c.salesInvoices.length,
       totalBilled,
@@ -214,6 +232,13 @@ export async function getSupplier360(userId: number, id: number) {
     invoiceId?: number;
   };
 
+  const openingPaidAmount = round2(
+    supplier.purchasePayments
+      .filter((p) => !p.purchaseInvoiceId && !p.isAdvance)
+      .reduce((acc, p) => acc + p.amount, 0)
+  );
+  const openingBalanceDue = round2(Math.max(0, supplier.openingBalance - openingPaidAmount));
+
   const rawEvents: Array<Omit<LedgerRow, 'runningBalance'>> = [];
 
   if (supplier.openingBalance > 0) {
@@ -223,7 +248,7 @@ export async function getSupplier360(userId: number, id: number) {
       type: 'OPENING',
       refNumber: 'OPENING',
       description: 'Opening Payable Balance',
-      status: 'UNPAID',
+      status: openingBalanceDue <= 0.005 ? 'PAID' : openingPaidAmount > 0 ? 'PARTIAL' : 'UNPAID',
       billed: supplier.openingBalance,
       paid: 0,
     });
@@ -244,15 +269,15 @@ export async function getSupplier360(userId: number, id: number) {
   }
 
   for (const pay of supplier.purchasePayments) {
+    if (pay.isAdvance) continue;
     rawEvents.push({
       id: `PAY-${pay.id}`,
       date: pay.paymentDate,
       type: 'PAYMENT',
       refNumber: pay.paymentNumber,
-      description:
-        pay.isAdvance || !pay.purchaseInvoice
-          ? `Supplier Advance Payment via ${pay.account.name}`
-          : `Payment via ${pay.account.name} against ${pay.purchaseInvoice.invoiceNumber}`,
+      description: pay.purchaseInvoice
+        ? `Payment via ${pay.account.name} against ${pay.purchaseInvoice.invoiceNumber}`
+        : `Payment via ${pay.account.name} against Opening Payable Balance`,
       status: 'PAID',
       billed: 0,
       paid: pay.amount,
@@ -271,8 +296,12 @@ export async function getSupplier360(userId: number, id: number) {
   const totalPurchased = round2(
     supplier.openingBalance + supplier.purchaseInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0)
   );
-  const totalPaid = round2(supplier.purchasePayments.reduce((acc, p) => acc + p.amount, 0));
-  const netBalanceDue = round2(totalPurchased - totalPaid);
+  const totalPaid = round2(
+    supplier.purchasePayments.filter((p) => !p.isAdvance).reduce((acc, p) => acc + p.amount, 0)
+  );
+  const netBalanceDue = round2(
+    openingBalanceDue + supplier.purchaseInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0)
+  );
 
   return {
     supplier,
@@ -280,6 +309,8 @@ export async function getSupplier360(userId: number, id: number) {
       totalPurchased,
       totalPaid,
       netBalanceDue,
+      openingBalanceDue,
+      openingPaidAmount,
       advanceBalance: round2(supplier.advanceBalance || 0),
       pendingInvoicesCount: supplier.purchaseInvoices.filter((i) => i.balanceDue > 0).length,
     },
@@ -318,6 +349,13 @@ export async function getCustomer360(userId: number, id: number) {
     invoiceId?: number;
   };
 
+  const openingPaidAmount = round2(
+    customer.salesPayments
+      .filter((p) => !p.salesInvoiceId && !p.isAdvance)
+      .reduce((acc, p) => acc + p.amount, 0)
+  );
+  const openingBalanceDue = round2(Math.max(0, customer.openingBalance - openingPaidAmount));
+
   const rawEvents: Array<Omit<LedgerRow, 'runningBalance'>> = [];
 
   if (customer.openingBalance > 0) {
@@ -327,7 +365,7 @@ export async function getCustomer360(userId: number, id: number) {
       type: 'OPENING',
       refNumber: 'OPENING',
       description: 'Opening Receivable Balance',
-      status: 'UNPAID',
+      status: openingBalanceDue <= 0.005 ? 'PAID' : openingPaidAmount > 0 ? 'PARTIAL' : 'UNPAID',
       billed: customer.openingBalance,
       received: 0,
     });
@@ -348,15 +386,15 @@ export async function getCustomer360(userId: number, id: number) {
   }
 
   for (const pay of customer.salesPayments) {
+    if (pay.isAdvance) continue;
     rawEvents.push({
       id: `RCP-${pay.id}`,
       date: pay.paymentDate,
       type: 'PAYMENT',
       refNumber: pay.receiptNumber,
-      description:
-        pay.isAdvance || !pay.salesInvoice
-          ? `Advance Credit Receipt via ${pay.account.name}`
-          : `Receipt via ${pay.account.name} against ${pay.salesInvoice.invoiceNumber}`,
+      description: pay.salesInvoice
+        ? `Receipt via ${pay.account.name} against ${pay.salesInvoice.invoiceNumber}`
+        : `Receipt via ${pay.account.name} against Opening Receivable Balance`,
       status: 'PAID',
       billed: 0,
       received: pay.amount,
@@ -375,8 +413,12 @@ export async function getCustomer360(userId: number, id: number) {
   const totalBilled = round2(
     customer.openingBalance + customer.salesInvoices.reduce((acc, inv) => acc + inv.totalAmount, 0)
   );
-  const totalReceived = round2(customer.salesPayments.reduce((acc, p) => acc + p.amount, 0));
-  const netBalanceDue = round2(totalBilled - totalReceived);
+  const totalReceived = round2(
+    customer.salesPayments.filter((p) => !p.isAdvance).reduce((acc, p) => acc + p.amount, 0)
+  );
+  const netBalanceDue = round2(
+    openingBalanceDue + customer.salesInvoices.reduce((acc, inv) => acc + inv.balanceDue, 0)
+  );
 
   return {
     customer,
@@ -384,6 +426,8 @@ export async function getCustomer360(userId: number, id: number) {
       totalBilled,
       totalReceived,
       netBalanceDue,
+      openingBalanceDue,
+      openingPaidAmount,
       advanceBalance: round2(customer.advanceBalance || 0),
       pendingInvoicesCount: customer.salesInvoices.filter((i) => i.balanceDue > 0).length,
     },

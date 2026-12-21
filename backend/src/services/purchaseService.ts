@@ -395,7 +395,9 @@ async function reversePurchaseInvoiceImpact(
     throw new Error('Purchase invoice not found.');
   }
 
-  assertWithin24Hours(existing.createdAt, `Purchase Invoice ${existing.invoiceNumber}`);
+  if (keepJournalsForEdit) {
+    assertWithin24Hours(existing.createdAt, `Purchase Invoice ${existing.invoiceNumber}`);
+  }
 
   for (const item of existing.items) {
     const consumedKg = Math.max(0, round2(item.qtyKg - item.remainingQtyKg));

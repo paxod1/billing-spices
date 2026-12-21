@@ -531,7 +531,9 @@ async function reverseSalesInvoiceImpact(
     throw new Error('Sales invoice not found.');
   }
 
-  assertWithin24Hours(existing.createdAt, `Sales Invoice ${existing.invoiceNumber}`);
+  if (keepJournalsForEdit) {
+    assertWithin24Hours(existing.createdAt, `Sales Invoice ${existing.invoiceNumber}`);
+  }
 
   if (!keepJournalsForEdit) {
     // Verify liquid cash/bank accounts have sufficient funds to reverse any linked receipts

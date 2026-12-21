@@ -287,28 +287,26 @@ export default function SalesPage() {
                         </button>
                       )}
                       {isWithin24Hours(inv.createdAt) && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => openModal('EDIT_SALE', { salesInvoiceId: inv.id })}
-                            className="p-1 text-slate-500 hover:text-[#43682F] inline-flex items-center"
-                            title="Edit Invoice (within 24h)"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDeleteError(null);
-                              setDeleteTarget(inv);
-                            }}
-                            className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
-                            title="Delete & Reverse Invoice (within 24h)"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
+                        <button
+                          type="button"
+                          onClick={() => openModal('EDIT_SALE', { salesInvoiceId: inv.id })}
+                          className="p-1 text-slate-500 hover:text-[#43682F] inline-flex items-center"
+                          title="Edit Invoice (within 24h)"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(inv);
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
+                        title="Delete & Reverse Invoice"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPrintInvoice(toPrintable(inv))}
@@ -371,34 +369,32 @@ export default function SalesPage() {
                   </button>
                 )}
                 {isWithin24Hours(selected.createdAt) ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const id = selected.id;
-                        setSelected(null);
-                        openModal('EDIT_SALE', { salesInvoiceId: id });
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
-                    >
-                      <Pencil className="w-3.5 h-3.5" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteError(null);
-                        setDeleteTarget(selected);
-                      }}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-100"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" /> Delete & Reverse
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const id = selected.id;
+                      setSelected(null);
+                      openModal('EDIT_SALE', { salesInvoiceId: id });
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg hover:bg-slate-50"
+                  >
+                    <Pencil className="w-3.5 h-3.5" /> Edit
+                  </button>
                 ) : (
                   <span className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-slate-100 text-slate-500 rounded-lg">
-                    <Lock className="w-3 h-3" /> Locked (&gt;24h)
+                    <Lock className="w-3 h-3" /> Edit Locked (&gt;24h)
                   </span>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteTarget(selected);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-rose-50 text-rose-700 border border-rose-200 rounded-lg hover:bg-rose-100"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Delete & Reverse
+                </button>
                 <button
                   type="button"
                   onClick={() => setPrintInvoice(toPrintable(selected))}
@@ -497,7 +493,7 @@ export default function SalesPage() {
           if (!deleting) setDeleteTarget(null);
         }}
         title={deleteTarget ? `Delete & Reverse ${deleteTarget.invoiceNumber}?` : ''}
-        subtitle="Allowed within 24 hours of invoice creation • Restores stock lots & reverses receipts and ledger"
+        subtitle="Restores stock lots & reverses receipts, advance credit and dependent journal entries"
         size="md"
         error={deleteError}
         loading={deleting}

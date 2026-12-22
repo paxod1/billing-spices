@@ -41,6 +41,14 @@ export default function SettingsPage() {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!form.companyName.trim()) {
+      showToast('Company Name is required.', 'error');
+      return;
+    }
+    if (!form.address.trim()) {
+      showToast('Default Company Address is required.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await apiPut('/api/settings', form);
@@ -55,6 +63,10 @@ export default function SettingsPage() {
 
   const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!currentPassword) {
+      showToast('Current password is required.', 'error');
+      return;
+    }
     if (newPassword.length < 4) {
       showToast('New password must be at least 4 characters', 'error');
       return;
@@ -87,6 +99,7 @@ export default function SettingsPage() {
       </div>
 
       <form
+        noValidate
         onSubmit={handleSave}
         className="bg-white rounded-xl border border-slate-200 p-6 space-y-4 shadow-2xs"
       >
@@ -169,6 +182,7 @@ export default function SettingsPage() {
 
       {/* Admin Security / Password Update */}
       <form
+        noValidate
         onSubmit={handlePasswordChange}
         className="bg-white rounded-xl border border-slate-200 p-6 space-y-4 shadow-2xs"
       >

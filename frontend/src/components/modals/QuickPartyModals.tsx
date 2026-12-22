@@ -34,7 +34,15 @@ export function QuickProductModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Spice / Product name is required.');
+      const msg = 'Spice / Product name is required.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (Number(bagWeightKg) <= 0) {
+      const msg = 'Bag weight must be greater than zero.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -53,7 +61,9 @@ export function QuickProductModal() {
       showToast(`Added product "${name.trim()}"`);
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to create product');
+      const msg = err instanceof Error ? err.message : 'Failed to create product';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -186,7 +196,15 @@ export function QuickSupplierModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Supplier name is required.');
+      const msg = 'Supplier name is required.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!isEdit && Number(openingBalance) < 0) {
+      const msg = 'Opening balance cannot be negative.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -214,7 +232,9 @@ export function QuickSupplierModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save supplier');
+      const msg = err instanceof Error ? err.message : 'Failed to save supplier';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -334,7 +354,15 @@ export function QuickCustomerModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      setError('Customer name is required.');
+      const msg = 'Customer name is required.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!isEdit && Number(openingBalance) < 0) {
+      const msg = 'Opening balance cannot be negative.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -364,7 +392,9 @@ export function QuickCustomerModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save customer');
+      const msg = err instanceof Error ? err.message : 'Failed to save customer';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }

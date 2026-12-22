@@ -5,7 +5,7 @@ import { Leaf, Lock, User, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-reac
 import { useApp } from '@/context/AppContext';
 
 export function LoginScreen() {
-  const { login, brand } = useApp();
+  const { login, brand, showToast } = useApp();
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -15,7 +15,9 @@ export function LoginScreen() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!username.trim() || !password) {
-      setError('Please enter both username and password.');
+      const msg = 'Please enter both username and password.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -23,7 +25,9 @@ export function LoginScreen() {
     try {
       await login(username.trim(), password);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed');
+      const msg = err instanceof Error ? err.message : 'Login failed';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }
@@ -46,7 +50,7 @@ export function LoginScreen() {
         </div>
 
         {/* Login Form */}
-        <form onSubmit={handleSubmit} className="p-7 space-y-4">
+        <form noValidate onSubmit={handleSubmit} className="p-7 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">Sign in to Workspace</h2>

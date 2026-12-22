@@ -65,6 +65,11 @@ export function SortStockModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const reportError = (msg: string) => {
+    setError(msg);
+    showToast(msg, 'error');
+  };
+
   useEffect(() => {
     if (!open) return;
     setError(null);
@@ -85,7 +90,8 @@ export function SortStockModal({
       { mode: 'EXISTING', productId: '', newName: '', newCategory: defaultCat, unit: 'KG', qty: '' },
       { mode: 'NEW', productId: '', newName: '', newCategory: defaultCat, unit: 'KG', qty: '' },
     ]);
-  }, [open, initialSourceProductId, products]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialSourceProductId]);
 
   const sourceProduct = useMemo(
     () => products.find((p) => String(p.id) === sourceProductId) || null,
@@ -160,15 +166,15 @@ export function SortStockModal({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!sourceProduct) {
-      setError('Please select a source product with available stock.');
+      reportError('Please select a source product with available stock.');
       return;
     }
     if (preview.inputQtyKg <= 0) {
-      setError('Please enter the bulk quantity taken for sorting.');
+      reportError('Please enter the bulk quantity taken for sorting.');
       return;
     }
     if (preview.exceedsSource) {
-      setError(
+      reportError(
         `Sorting quantity (${preview.inputQtyKg.toFixed(2)} KG) exceeds available ${sourceProduct.name} stock (${sourceProduct.stockQty.toFixed(2)} KG).`
       );
       return;
@@ -180,7 +186,7 @@ export function SortStockModal({
       return hasTarget && Number(r.qty) > 0;
     });
     if (validRows.length === 0) {
-      setError('Add at least one graded output product with a quantity greater than zero.');
+      reportError('Add at least one graded output product with a quantity greater than zero.');
       return;
     }
 
@@ -223,7 +229,7 @@ export function SortStockModal({
       );
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to process stock sorting');
+      reportError(err instanceof Error ? err.message : 'Failed to process stock sorting');
     } finally {
       setLoading(false);
     }

@@ -46,12 +46,22 @@ export function ExpenseModal() {
     e.preventDefault();
     const num = Number(amount);
     const finalCat = category === 'Other' ? customCategory.trim() : category;
+    if (!date) {
+      const msg = 'Please select an expense date.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     if (!finalCat) {
-      setError('Please enter an expense category.');
+      const msg = 'Please enter an expense category.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (!Number.isFinite(num) || num <= 0) {
-      setError('Please enter a valid positive amount.');
+      const msg = 'Please enter a valid positive amount.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -68,7 +78,9 @@ export function ExpenseModal() {
       showToast(`Expense recorded: ${finalCat} (${formatINR(num)})`);
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record expense');
+      const msg = err instanceof Error ? err.message : 'Failed to record expense';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }

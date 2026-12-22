@@ -150,18 +150,43 @@ export function PurchasePaymentModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierId || !selectedSupplier) {
-      setError('Please select a supplier.');
+      const msg = 'Please select a supplier.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!paymentDate) {
+      const msg = 'Please select a payment date.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     const entries = pendingInvoices
       .map((inv) => ({
         purchaseInvoiceId: inv.id,
         amount: round2(Number(allocations[inv.id] || 0)),
+        maxDue: inv.balanceDue,
+        invoiceNumber: inv.invoiceNumber,
       }))
       .filter((a) => a.amount > 0);
 
+    const overPaidInvoice = entries.find((a) => a.amount > a.maxDue + 0.01);
+    if (overPaidInvoice) {
+      const msg = `Payment for ${overPaidInvoice.invoiceNumber} cannot exceed balance due (${formatINR(overPaidInvoice.maxDue)}). Use Advance field for extra payment.`;
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (openingPaying > openingDue + 0.01) {
+      const msg = `Opening balance payment cannot exceed opening due (${formatINR(openingDue)}).`;
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     if (entries.length === 0 && openingPaying <= 0 && advancePaying <= 0) {
-      setError('Enter a paying amount for an invoice, opening balance, or a Supplier Advance.');
+      const msg = 'Enter a paying amount for an invoice, opening balance, or a Supplier Advance.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -173,7 +198,10 @@ export function PurchasePaymentModal() {
         paymentDate,
         accountCode,
         notes: notes.trim() || undefined,
-        allocations: entries,
+        allocations: entries.map(({ purchaseInvoiceId, amount }) => ({
+          purchaseInvoiceId,
+          amount,
+        })),
         openingAmount: openingPaying > 0 ? openingPaying : 0,
         advanceAmount: advancePaying > 0 ? advancePaying : 0,
       });
@@ -193,7 +221,9 @@ export function PurchasePaymentModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record purchase payment');
+      const msg = err instanceof Error ? err.message : 'Failed to record purchase payment';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }

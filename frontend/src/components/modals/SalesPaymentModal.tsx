@@ -172,11 +172,21 @@ export function SalesPaymentModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCustomerId || !selectedCustomer) {
-      setError('Please select a customer.');
+      const msg = 'Please select a customer.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
+    if (!paymentDate) {
+      const msg = 'Please select a payment date.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (typedAmount <= 0) {
-      setError('Please enter a receiving amount greater than zero.');
+      const msg = 'Please enter a receiving amount greater than zero.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
 
@@ -206,7 +216,9 @@ export function SalesPaymentModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record sales receipt');
+      const msg = err instanceof Error ? err.message : 'Failed to record sales receipt';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }

@@ -104,7 +104,9 @@ export default function SalesPage() {
           : `Deleted ${res.invoiceNumber} & restored stock lots & ledger`
       );
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to delete sales invoice');
+      const msg = err instanceof Error ? err.message : 'Failed to delete sales invoice';
+      setDeleteError(msg);
+      showToast(msg, 'error');
     } finally {
       setDeleting(false);
     }

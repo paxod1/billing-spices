@@ -149,8 +149,16 @@ export function OwnerDrawingModal() {
     : 0;
   const cashAfterRefund = round2(availableBalance + refundNum);
 
+  const reportError = (msg: string) => {
+    setError(msg);
+    showToast(msg, 'error');
+  };
+
   const handleAddPartner = async () => {
-    if (!newPartnerName.trim()) return;
+    if (!newPartnerName.trim()) {
+      reportError('Please enter partner / person name.');
+      return;
+    }
     setSavingPartner(true);
     setError(null);
     try {
@@ -165,8 +173,9 @@ export function OwnerDrawingModal() {
       setNewPartnerName('');
       setNewPartnerPhone('');
       triggerRefresh();
+      showToast(`Partner "${created.name}" added & selected`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add partner/person');
+      reportError(err instanceof Error ? err.message : 'Failed to add partner/person');
     } finally {
       setSavingPartner(false);
     }
@@ -177,15 +186,19 @@ export function OwnerDrawingModal() {
 
     if (mode === 'REFUND') {
       if (!selectedDrawing) {
-        setError('Please select a withdrawal (with person & reason) to refund.');
+        reportError('Please select a withdrawal (with person & reason) to refund.');
+        return;
+      }
+      if (!date) {
+        reportError('Please select a refund date.');
         return;
       }
       if (!Number.isFinite(refundNum) || refundNum <= 0) {
-        setError('Please enter a valid refund amount greater than zero.');
+        reportError('Please enter a valid refund amount greater than zero.');
         return;
       }
       if (refundExceeds) {
-        setError(
+        reportError(
           `Refund amount cannot exceed remaining withdrawn amount (${formatINR(selectedDrawing.amount)}).`
         );
         return;
@@ -213,7 +226,7 @@ export function OwnerDrawingModal() {
         );
         closeModal();
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to refund withdrawal');
+        reportError(err instanceof Error ? err.message : 'Failed to refund withdrawal');
       } finally {
         setLoading(false);
       }
@@ -221,21 +234,25 @@ export function OwnerDrawingModal() {
     }
 
     if (!partnerId) {
-      setError('Please select a Partner / Person account to withdraw for (or click + Add Partner).');
+      reportError('Please select a Partner / Person account to withdraw for (or click + Add Partner).');
+      return;
+    }
+    if (!date) {
+      reportError('Please select a withdrawal date.');
       return;
     }
     if (!Number.isFinite(amountNum) || amountNum <= 0) {
-      setError('Please enter a valid withdrawal amount greater than zero.');
+      reportError('Please enter a valid withdrawal amount greater than zero.');
       return;
     }
     if (insufficientBalance) {
-      setError(
+      reportError(
         `Insufficient balance in ${accountCode === '1000' ? 'Cash in Hand' : 'Bank / UPI'}. Available: ${formatINR(availableBalance)}.`
       );
       return;
     }
     if (!reason.trim()) {
-      setError('Please enter a Reason / Purpose for this withdrawal.');
+      reportError('Please enter a Reason / Purpose for this withdrawal.');
       return;
     }
 
@@ -255,7 +272,7 @@ export function OwnerDrawingModal() {
       );
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to record withdrawal');
+      reportError(err instanceof Error ? err.message : 'Failed to record withdrawal');
     } finally {
       setLoading(false);
     }
@@ -569,7 +586,7 @@ export function OwnerDrawingModal() {
             </button>
             <button
               type="button"
-              disabled={savingPartner || !newPartnerName.trim()}
+              disabled={savingPartner}
               onClick={handleAddPartner}
               className="px-3 py-1 text-[11px] font-semibold bg-[#689D4B] text-white rounded-md hover:bg-[#55843B] disabled:opacity-50"
             >

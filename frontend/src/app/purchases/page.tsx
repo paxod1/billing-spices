@@ -105,7 +105,9 @@ export default function PurchasesPage() {
           : `Deleted ${res.invoiceNumber} & reversed stock & ledger`
       );
     } catch (err) {
-      setDeleteError(err instanceof Error ? err.message : 'Failed to delete purchase invoice');
+      const msg = err instanceof Error ? err.message : 'Failed to delete purchase invoice';
+      setDeleteError(msg);
+      showToast(msg, 'error');
     } finally {
       setDeleting(false);
     }

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Trash2, UserPlus, PackagePlus } from 'lucide-react';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
@@ -98,6 +98,16 @@ export function PurchaseInvoiceModal() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const defaultCompanyAddressRef = useRef('');
+
+  useEffect(() => {
+    defaultCompanyAddressRef.current = company?.address || `${brand.companyName}, ${brand.address}`;
+  }, [company, brand]);
+
+  const reportError = (msg: string) => {
+    setError(msg);
+    showToast(msg, 'error');
+  };
 
   // Pay Now / Partial Payment at Purchase Creation
   const [payMode, setPayMode] = useState<'UNPAID' | 'PARTIAL' | 'FULL'>('UNPAID');
@@ -120,9 +130,7 @@ export function PurchaseInvoiceModal() {
     setPaymentAccountCode('1000');
     setShowNewSupplier(false);
     setShowNewProduct(false);
-    setCompanyAddress(
-      company?.address || `${brand.companyName}, ${brand.address}`
-    );
+    setCompanyAddress(defaultCompanyAddressRef.current);
     setItems([{ productId: '', unit: 'KG', qty: '', ratePerKg: '', taxPercent: '5' }]);
 
     const editFetch =
@@ -182,8 +190,9 @@ export function PurchaseInvoiceModal() {
           setSupplierAddress('');
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load lookup data'));
-  }, [open, isEdit, modalPayload.purchaseInvoiceId, modalPayload.supplierId, company, brand]);
+      .catch((e) => reportError(e instanceof Error ? e.message : 'Failed to load lookup data'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, isEdit, modalPayload.purchaseInvoiceId, modalPayload.supplierId]);
 
   const handleSelectSupplier = (id: string) => {
     setSupplierId(id);
@@ -192,8 +201,12 @@ export function PurchaseInvoiceModal() {
   };
 
   const handleInlineAddSupplier = async () => {
-    if (!newSupName.trim()) return;
+    if (!newSupName.trim()) {
+      reportError('Please enter a supplier name.');
+      return;
+    }
     setSavingSup(true);
+    setError(null);
     try {
       const created = await apiPost<Supplier>('/api/suppliers', {
         name: newSupName.trim(),
@@ -208,16 +221,21 @@ export function PurchaseInvoiceModal() {
       setNewSupPhone('');
       setNewSupAddress('');
       triggerRefresh();
+      showToast(`Supplier "${created.name}" created & selected`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add supplier');
+      reportError(err instanceof Error ? err.message : 'Failed to add supplier');
     } finally {
       setSavingSup(false);
     }
   };
 
   const handleInlineAddProduct = async () => {
-    if (!newProdName.trim()) return;
+    if (!newProdName.trim()) {
+      reportError('Please enter a spice name.');
+      return;
+    }
     setSavingProd(true);
+    setError(null);
     try {
       const created = await apiPost<Product>('/api/products', {
         name: newProdName.trim(),
@@ -228,15 +246,33 @@ export function PurchaseInvoiceModal() {
       setItems((prev) => {
         const emptyIdx = prev.findIndex((r) => !r.productId);
         if (emptyIdx >= 0) {
-          return prev.map((r, i) => (i === emptyIdx ? { ...r, productId: String(created.id) } : r));
+          return prev.map((r, i) =>
+            i === emptyIdx
+              ? {
+                  ...r,
+                  productId: String(created.id),
+                  taxPercent: String(created.defaultTaxRate ?? 5),
+                }
+              : r
+          );
         }
-        return [...prev, { productId: String(created.id), unit: 'KG', qty: '', ratePerKg: '', taxPercent: '5' }];
+        return [
+          ...prev,
+          {
+            productId: String(created.id),
+            unit: 'KG',
+            qty: '',
+            ratePerKg: '',
+            taxPercent: String(created.defaultTaxRate ?? 5),
+          },
+        ];
       });
       setShowNewProduct(false);
       setNewProdName('');
       triggerRefresh();
+      showToast(`Spice "${created.name}" created & selected`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add product');
+      reportError(err instanceof Error ? err.message : 'Failed to add product');
     } finally {
       setSavingProd(false);
     }
@@ -297,20 +333,24 @@ export function PurchaseInvoiceModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supplierId) {
-      setError('Please select a supplier.');
+      reportError('Please select a supplier.');
+      return;
+    }
+    if (!invoiceDate) {
+      reportError('Please select an invoice date.');
       return;
     }
     const validItems = items.filter((r) => r.productId && Number(r.qty) > 0 && Number(r.ratePerKg) > 0);
     if (validItems.length === 0) {
-      setError('Please complete at least one spice line item with quantity and rate.');
+      reportError('Please complete at least one spice line item with quantity and rate per KG.');
       return;
     }
     if (payMode === 'PARTIAL' && effectivePaidNow <= 0) {
-      setError('Please enter a Pay Now amount greater than zero, or switch to Unpaid.');
+      reportError('Please enter a Pay Now amount greater than zero, or switch to Unpaid.');
       return;
     }
     if (effectivePaidNow > netPayableAfterAdvance + 0.01) {
-      setError(
+      reportError(
         `Pay Now amount cannot exceed net payable after advance (${formatINR(netPayableAfterAdvance)}).`
       );
       return;
@@ -365,7 +405,7 @@ export function PurchaseInvoiceModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save purchase invoice');
+      reportError(err instanceof Error ? err.message : 'Failed to save purchase invoice');
     } finally {
       setLoading(false);
     }
@@ -482,7 +522,7 @@ export function PurchaseInvoiceModal() {
             </button>
             <button
               type="button"
-              disabled={savingSup || !newSupName.trim()}
+              disabled={savingSup}
               onClick={handleInlineAddSupplier}
               className="px-3 py-1 text-[11px] font-semibold bg-[#689D4B] text-white rounded-md hover:bg-[#55843B] disabled:opacity-50"
             >
@@ -630,7 +670,7 @@ export function PurchaseInvoiceModal() {
             />
             <button
               type="button"
-              disabled={savingProd || !newProdName.trim()}
+              disabled={savingProd}
               onClick={handleInlineAddProduct}
               className="px-3 py-1.5 text-xs font-semibold bg-[#689D4B] text-white rounded-md hover:bg-[#55843B] disabled:opacity-50"
             >

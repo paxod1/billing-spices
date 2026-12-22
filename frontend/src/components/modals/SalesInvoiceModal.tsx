@@ -98,6 +98,11 @@ export function SalesInvoiceModal() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const reportError = (msg: string) => {
+    setError(msg);
+    showToast(msg, 'error');
+  };
+
   // Collect / Receive Payment Now at Sale Creation
   const [collectMode, setCollectMode] = useState<'UNPAID' | 'PARTIAL' | 'FULL'>('UNPAID');
   const [receivedNow, setReceivedNow] = useState('');
@@ -188,7 +193,8 @@ export function SalesInvoiceModal() {
           setCustomerAddress('');
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load lookup data'));
+      .catch((e) => reportError(e instanceof Error ? e.message : 'Failed to load lookup data'));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, isEdit, modalPayload.salesInvoiceId, modalPayload.customerId]);
 
   const products = useMemo(() => {
@@ -214,8 +220,12 @@ export function SalesInvoiceModal() {
   };
 
   const handleInlineAddCustomer = async () => {
-    if (!newCusName.trim()) return;
+    if (!newCusName.trim()) {
+      reportError('Please enter a customer name.');
+      return;
+    }
     setSavingCus(true);
+    setError(null);
     try {
       const created = await apiPost<Customer>('/api/customers', {
         name: newCusName.trim(),
@@ -230,8 +240,9 @@ export function SalesInvoiceModal() {
       setNewCusPhone('');
       setNewCusAddress('');
       triggerRefresh();
+      showToast(`Customer "${created.name}" created & selected`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to add customer');
+      reportError(err instanceof Error ? err.message : 'Failed to add customer');
     } finally {
       setSavingCus(false);
     }
@@ -345,7 +356,7 @@ export function SalesInvoiceModal() {
           : 0;
 
     if (finalReceivedNow > submittedNetPayable + 0.01) {
-      setError(
+      reportError(
         `Collected amount cannot exceed net payable balance (${formatINR(submittedNetPayable)}).`
       );
       return;
@@ -399,7 +410,7 @@ export function SalesInvoiceModal() {
       }
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to save sales invoice');
+      reportError(err instanceof Error ? err.message : 'Failed to save sales invoice');
     } finally {
       setLoading(false);
     }
@@ -408,24 +419,28 @@ export function SalesInvoiceModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!customerId) {
-      setError('Please select a customer.');
+      reportError('Please select a customer.');
+      return;
+    }
+    if (!invoiceDate) {
+      reportError('Please select an invoice date.');
       return;
     }
     if (totals.hasStockError) {
-      setError('One or more items exceed available stock. Please adjust quantities.');
+      reportError('One or more items exceed available stock. Please adjust quantities.');
       return;
     }
     const validItems = items.filter((r) => r.productId && Number(r.qty) > 0 && Number(r.ratePerKg) > 0);
     if (validItems.length === 0) {
-      setError('Please enter product, quantity, and manual selling rate per KG.');
+      reportError('Please enter spice, quantity, and manual selling rate per KG.');
       return;
     }
     if (collectMode === 'PARTIAL' && effectiveReceivedNow <= 0) {
-      setError('Please enter a Collect Now amount greater than zero, or switch to Unpaid.');
+      reportError('Please enter a Collect Now amount greater than zero, or switch to Unpaid.');
       return;
     }
     if (effectiveReceivedNow > netPayableAfterAdvance + 0.01) {
-      setError(
+      reportError(
         `Collected amount cannot exceed net payable after advance (${formatINR(netPayableAfterAdvance)}).`
       );
       return;
@@ -546,7 +561,7 @@ export function SalesInvoiceModal() {
             </button>
             <button
               type="button"
-              disabled={savingCus || !newCusName.trim()}
+              disabled={savingCus}
               onClick={handleInlineAddCustomer}
               className="px-3 py-1 text-[11px] font-semibold bg-[#689D4B] text-white rounded-md hover:bg-[#55843B] disabled:opacity-50"
             >

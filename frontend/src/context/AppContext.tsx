@@ -1,6 +1,7 @@
 'use client';
 
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/api';
 
 export type ActiveModalType =
@@ -87,8 +88,9 @@ interface AppContextValue {
   totalLiquidCash: number;
   company: CompanySetting | null;
   brand: BrandInfo;
-  toast: { message: string; type: 'success' | 'error' } | null;
+  toast: { id: number; message: string; type: 'success' | 'error' } | null;
   showToast: (message: string, type?: 'success' | 'error') => void;
+  dismissToast: () => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -109,13 +111,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     subTagline: process.env.NEXT_PUBLIC_BRAND_SUBTAGLINE || 'Spice Billing & Accounting ERP',
     address: process.env.NEXT_PUBLIC_BRAND_ADDRESS || 'Kerala, India',
   });
-  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: string; type: 'success' | 'error' } | null>(
+    null
+  );
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const dismissToast = useCallback(() => {
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
-    setToast({ message, type });
-    setTimeout(() => {
-      setToast((prev) => (prev?.message === message ? null : prev));
-    }, 3500);
+    if (toastTimerRef.current) {
+      clearTimeout(toastTimerRef.current);
+    }
+    const id = Date.now() + Math.random();
+    setToast({ id, message, type });
+    toastTimerRef.current = setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+      toastTimerRef.current = null;
+    }, 4000);
   }, []);
 
   // Fetch active brand identity & verify existing session on startup
@@ -246,24 +264,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         brand,
         toast,
         showToast,
+        dismissToast,
       }}
     >
       {children}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-[100] no-print">
+        <div className="fixed top-4 right-4 z-[200] max-w-md no-print">
           <div
-            className={`px-4 py-2.5 rounded-lg shadow-lg border text-xs font-medium flex items-center gap-2 ${
+            role="alert"
+            className={`px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-start gap-2.5 ${
               toast.type === 'error'
-                ? 'bg-rose-900 text-white border-rose-700'
-                : 'bg-slate-900 text-white border-slate-700'
+                ? 'bg-rose-600 text-white border-rose-700'
+                : 'bg-[#43682F] text-white border-[#375328]'
             }`}
           >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                toast.type === 'error' ? 'bg-rose-400' : 'bg-[#689D4B]'
-              }`}
-            />
-            {toast.message}
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-rose-100 shrink-0 mt-0.5" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0 mt-0.5" />
+            )}
+            <span className="flex-1 leading-relaxed">{toast.message}</span>
+            <button
+              type="button"
+              onClick={dismissToast}
+              aria-label="Close notification"
+              className="p-0.5 rounded hover:bg-white/15 text-white/80 hover:text-white shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}

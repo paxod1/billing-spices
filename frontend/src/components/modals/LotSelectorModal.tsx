@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Layers, Sparkles, X, Loader2 } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR, formatKg, round2 } from '@/lib/format';
+import { useApp } from '@/context/AppContext';
 
 export interface AvailableLot {
   purchaseItemId: number;
@@ -60,6 +61,7 @@ export function LotSelectorModal({
   ) => void;
   onSkipAuto?: (updatedRatesByRow?: Record<number, number>) => void;
 }) {
+  const { showToast } = useApp();
   const [lotsByProduct, setLotsByProduct] = useState<Record<number, AvailableLot[]>>({});
   // allocations[rowIndex][purchaseItemId] = string qtyKg
   const [allocMap, setAllocMap] = useState<Record<number, Record<number, string>>>({});
@@ -109,7 +111,9 @@ export function LotSelectorModal({
         setRateMap(initRates);
       })
       .catch((err) => {
-        setError(err instanceof Error ? err.message : 'Failed to load purchase lots');
+        const msg = err instanceof Error ? err.message : 'Failed to load purchase lots';
+        setError(msg);
+        showToast(msg, 'error');
       })
       .finally(() => setLoading(false));
   }, [open, targets]);
@@ -222,14 +226,16 @@ export function LotSelectorModal({
     for (const t of targets) {
       const sellingRate = getRowRate(t);
       if (submitMode === 'SUBMIT_SALE' && sellingRate <= 0) {
-        setError(`Please enter a valid Selling Rate / KG for ${t.productName}.`);
+        const msg = `Please enter a valid Selling Rate / KG for ${t.productName}.`;
+        setError(msg);
+        showToast(msg, 'error');
         return;
       }
       const st = computeRowStats(t);
       if (!st.isExact) {
-        setError(
-          `Please allocate exact ${t.targetQtyKg.toFixed(2)} KG for ${t.productName} (currently ${st.allocatedKg.toFixed(2)} KG).`
-        );
+        const msg = `Please allocate exact ${t.targetQtyKg.toFixed(2)} KG for ${t.productName} (currently ${st.allocatedKg.toFixed(2)} KG).`;
+        setError(msg);
+        showToast(msg, 'error');
         return;
       }
       out[t.rowIndex] = {
@@ -606,9 +612,11 @@ export function LotSelectorModal({
             )}
             <button
               type="button"
-              disabled={!allExact || loading}
+              disabled={loading}
               onClick={handleConfirm}
-              className="px-5 py-2 text-sm font-semibold text-white bg-[#689D4B] hover:bg-[#55843B] disabled:opacity-50 rounded-lg shadow-sm"
+              className={`px-5 py-2 text-sm font-semibold text-white rounded-lg shadow-sm disabled:opacity-50 ${
+                allExact ? 'bg-[#689D4B] hover:bg-[#55843B]' : 'bg-amber-600 hover:bg-amber-700'
+              }`}
             >
               {submitMode === 'SUBMIT_SALE'
                 ? 'Confirm Lots & Create Sale'

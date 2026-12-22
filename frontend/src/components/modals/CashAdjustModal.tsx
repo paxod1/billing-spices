@@ -34,8 +34,16 @@ export function CashAdjustModal() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const num = Number(amount);
+    if (!date) {
+      const msg = 'Please select a date.';
+      setError(msg);
+      showToast(msg, 'error');
+      return;
+    }
     if (!Number.isFinite(num) || num <= 0) {
-      setError('Please enter a valid positive amount.');
+      const msg = 'Please enter a valid positive amount.';
+      setError(msg);
+      showToast(msg, 'error');
       return;
     }
     setLoading(true);
@@ -52,7 +60,9 @@ export function CashAdjustModal() {
       showToast(`Cash ${type === 'ADJUST_OUT' ? 'adjustment' : 'capital'} saved (${formatINR(num)})`);
       closeModal();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update cash');
+      const msg = err instanceof Error ? err.message : 'Failed to update cash';
+      setError(msg);
+      showToast(msg, 'error');
     } finally {
       setLoading(false);
     }

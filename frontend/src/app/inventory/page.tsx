@@ -132,11 +132,15 @@ export default function InventoryPage() {
   const handleAdjustSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adjustTarget || !adjustPreview?.valid) {
-      setAdjustError('Please enter a valid non-negative stock quantity.');
+      const msg = 'Please enter a valid non-negative stock quantity.';
+      setAdjustError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (Math.abs(adjustPreview.diffKg) < 0.0001) {
-      setAdjustError('Enter a different quantity (or click Clear Stock to 0) to adjust.');
+      const msg = 'Enter a different quantity (or click Clear Stock to 0) to adjust.';
+      setAdjustError(msg);
+      showToast(msg, 'error');
       return;
     }
     setAdjustLoading(true);
@@ -159,7 +163,9 @@ export default function InventoryPage() {
       );
       setAdjustTarget(null);
     } catch (err) {
-      setAdjustError(err instanceof Error ? err.message : 'Failed to update stock');
+      const msg = err instanceof Error ? err.message : 'Failed to update stock';
+      setAdjustError(msg);
+      showToast(msg, 'error');
     } finally {
       setAdjustLoading(false);
     }

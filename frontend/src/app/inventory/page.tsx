@@ -9,6 +9,14 @@ import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { SortStockModal } from '@/components/modals/SortStockModal';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 interface Product {
   id: number;
@@ -80,6 +88,7 @@ export default function InventoryPage() {
 
   const [stockDetail, setStockDetail] = useState<ProductStockDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [historyDateFilter, setHistoryDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
 
   // Sort / Grade Stock Modal state
   const [sortModalOpen, setSortModalOpen] = useState(false);
@@ -173,6 +182,7 @@ export default function InventoryPage() {
   }, [refreshTick]);
 
   const openStockDetail = async (id: number) => {
+    setHistoryDateFilter(DEFAULT_DATE_PERIOD);
     setDetailLoading(true);
     try {
       const data = await apiGet<ProductStockDetail>(`/api/products/${id}/stock-detail`);
@@ -201,6 +211,22 @@ export default function InventoryPage() {
       return true;
     });
   }, [products, categoryFilter, search]);
+
+  const productsPagination = usePagination(filtered, 10, [categoryFilter, search]);
+
+  const historyMonthOptions = useMonthOptions(
+    (stockDetail?.purchaseHistory || []).map((l) => l.invoiceDate)
+  );
+
+  const filteredHistory = useMemo(() => {
+    const lots = stockDetail?.purchaseHistory || [];
+    return lots.filter((l) => matchesDatePeriod(l.invoiceDate, historyDateFilter));
+  }, [stockDetail, historyDateFilter]);
+
+  const historyPagination = usePagination(filteredHistory, 10, [
+    stockDetail?.product.id,
+    historyDateFilter,
+  ]);
 
   const kpis = useMemo(() => {
     const totalKg = round2(products.reduce((s, p) => s + p.stockQty, 0));
@@ -319,7 +345,7 @@ export default function InventoryPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((p) => {
+                productsPagination.paginatedItems.map((p) => {
                   const avgRate = p.fifoAvgRatePerKg ?? p.avgCost;
                   const val = p.fifoStockValue ?? round2(p.stockQty * avgRate);
                   const isLow = p.stockQty <= p.minStockAlert;
@@ -390,6 +416,15 @@ export default function InventoryPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={productsPagination.page}
+          totalPages={productsPagination.totalPages}
+          totalItems={productsPagination.totalItems}
+          startItem={productsPagination.startItem}
+          endItem={productsPagination.endItem}
+          onPageChange={productsPagination.setPage}
+          itemLabel="spices"
+        />
       </div>
 
       {/* Stock Detail & Latest Purchase FIFO Average Drawer */}
@@ -553,9 +588,16 @@ export default function InventoryPage() {
 
             {/* Table 2: Complete Purchase History */}
             <div className="space-y-2">
-              <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wide">
-                Full Purchase History (Newest First)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wide">
+                  Full Purchase History (Newest First)
+                </h3>
+                <DatePeriodFilter
+                  value={historyDateFilter}
+                  onChange={setHistoryDateFilter}
+                  monthOptions={historyMonthOptions}
+                />
+              </div>
               <div className="border border-slate-200 rounded-lg overflow-hidden">
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
@@ -569,14 +611,14 @@ export default function InventoryPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {stockDetail.purchaseHistory.length === 0 ? (
+                    {filteredHistory.length === 0 ? (
                       <tr>
                         <td colSpan={6} className="p-6 text-center text-slate-400">
-                          No purchase invoices recorded for this spice yet.
+                          No purchase invoices recorded for this period.
                         </td>
                       </tr>
                     ) : (
-                      stockDetail.purchaseHistory.map((lot) => (
+                      historyPagination.paginatedItems.map((lot) => (
                         <tr key={lot.purchaseItemId} className="bg-white">
                           <td className="px-3 py-2 font-semibold text-slate-900">
                             {lot.invoiceNumber}
@@ -607,6 +649,15 @@ export default function InventoryPage() {
                     )}
                   </tbody>
                 </table>
+                <TablePagination
+                  page={historyPagination.page}
+                  totalPages={historyPagination.totalPages}
+                  totalItems={historyPagination.totalItems}
+                  startItem={historyPagination.startItem}
+                  endItem={historyPagination.endItem}
+                  onPageChange={historyPagination.setPage}
+                  itemLabel="purchase lots"
+                />
               </div>
             </div>
           </div>

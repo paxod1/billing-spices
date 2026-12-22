@@ -7,6 +7,14 @@ import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 interface CustomerSummary {
   id: number;
@@ -51,6 +59,7 @@ export default function CustomersPage() {
 
   const [detail, setDetail] = useState<Customer360 | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailDateFilter, setDetailDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
 
   useEffect(() => {
     apiGet<CustomerSummary[]>('/api/customers')
@@ -69,6 +78,7 @@ export default function CustomersPage() {
   }, [refreshTick]);
 
   const openCustomer360 = async (id: number) => {
+    setDetailDateFilter(DEFAULT_DATE_PERIOD);
     setDetailLoading(true);
     try {
       const data = await apiGet<Customer360>(`/api/customers/${id}/ledger`);
@@ -88,6 +98,20 @@ export default function CustomersPage() {
         (c.billingAddress || '').toLowerCase().includes(s)
     );
   }, [customers, search]);
+
+  const customersPagination = usePagination(filtered, 10, [search]);
+
+  const detailMonthOptions = useMonthOptions((detail?.ledger || []).map((r) => r.date));
+
+  const filteredDetailLedger = useMemo(() => {
+    const rows = detail?.ledger || [];
+    return rows.filter((r) => matchesDatePeriod(r.date, detailDateFilter));
+  }, [detail, detailDateFilter]);
+
+  const detailPagination = usePagination(filteredDetailLedger, 10, [
+    detail?.customer.id,
+    detailDateFilter,
+  ]);
 
   const kpis = useMemo(() => {
     const billed = customers.reduce((s, c) => s + c.totalBilled, 0);
@@ -170,7 +194,7 @@ export default function CustomersPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((c) => (
+                customersPagination.paginatedItems.map((c) => (
                   <tr
                     key={c.id}
                     onClick={() => openCustomer360(c.id)}
@@ -223,6 +247,15 @@ export default function CustomersPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={customersPagination.page}
+          totalPages={customersPagination.totalPages}
+          totalItems={customersPagination.totalItems}
+          startItem={customersPagination.startItem}
+          endItem={customersPagination.endItem}
+          onPageChange={customersPagination.setPage}
+          itemLabel="customers"
+        />
       </div>
 
       {/* Customer 360° Detail Drawer */}
@@ -303,6 +336,14 @@ export default function CustomersPage() {
               </button>
             </div>
 
+            <div className="no-print">
+              <DatePeriodFilter
+                value={detailDateFilter}
+                onChange={setDetailDateFilter}
+                monthOptions={detailMonthOptions}
+              />
+            </div>
+
             {/* Chronological Ledger Table */}
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-xs">
@@ -318,14 +359,14 @@ export default function CustomersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {detail.ledger.length === 0 ? (
+                  {filteredDetailLedger.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-slate-400">
-                        No transactions recorded for this customer yet.
+                        No transactions recorded for this period.
                       </td>
                     </tr>
                   ) : (
-                    detail.ledger.map((row) => (
+                    detailPagination.paginatedItems.map((row) => (
                       <tr key={row.id} className="bg-white">
                         <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
                           {formatDate(row.date)}
@@ -351,6 +392,15 @@ export default function CustomersPage() {
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                page={detailPagination.page}
+                totalPages={detailPagination.totalPages}
+                totalItems={detailPagination.totalItems}
+                startItem={detailPagination.startItem}
+                endItem={detailPagination.endItem}
+                onPageChange={detailPagination.setPage}
+                itemLabel="entries"
+              />
             </div>
           </div>
         )}

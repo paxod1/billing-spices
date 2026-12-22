@@ -1,12 +1,20 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Search, CheckCircle2, AlertCircle, Printer } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { Dropdown } from '@/components/ui/Dropdown';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  getEffectiveDateBounds,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 interface JournalEntry {
   id: number;
@@ -41,22 +49,35 @@ export default function JournalEntriesPage() {
   const [data, setData] = useState<JournalResponse | null>(null);
   const [search, setSearch] = useState('');
   const [refType, setRefType] = useState('ALL');
-  const [startDate, setStartDate] = useState('');
-  const [endDate, setEndDate] = useState('');
+  const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
+  const [knownDates, setKnownDates] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const effectiveBounds = useMemo(() => getEffectiveDateBounds(dateFilter), [dateFilter]);
+  const monthOptions = useMonthOptions(knownDates);
 
   useEffect(() => {
     const params = new URLSearchParams();
     if (refType !== 'ALL') params.set('referenceType', refType);
-    if (startDate) params.set('startDate', startDate);
-    if (endDate) params.set('endDate', endDate);
+    if (effectiveBounds.startDate) params.set('startDate', effectiveBounds.startDate);
+    if (effectiveBounds.endDate) params.set('endDate', effectiveBounds.endDate);
     if (search.trim()) params.set('search', search.trim());
 
     apiGet<JournalResponse>(`/api/reports/journal?${params.toString()}`)
-      .then(setData)
+      .then((res) => {
+        setData(res);
+        setKnownDates((prev) => {
+          const next = new Set(prev);
+          res.entries.forEach((entry) => next.add(entry.date));
+          return Array.from(next);
+        });
+      })
       .catch(() => {})
       .finally(() => setLoading(false));
-  }, [refreshTick, refType, startDate, endDate, search]);
+  }, [refreshTick, refType, effectiveBounds.startDate, effectiveBounds.endDate, search]);
+
+  const entries = data?.entries || [];
+  const pagination = usePagination(entries, 10, [refType, dateFilter, search]);
 
   return (
     <div className="space-y-5">
@@ -127,22 +148,11 @@ export default function JournalEntriesPage() {
             { value: 'STOCK_LOSS', label: 'Stock Loss / Adjustment' },
           ]}
         />
-        <div className="flex items-center gap-1.5 text-xs">
-          <span className="text-slate-500">From:</span>
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-          />
-          <span className="text-slate-500">To:</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg"
-          />
-        </div>
+        <DatePeriodFilter
+          value={dateFilter}
+          onChange={setDateFilter}
+          monthOptions={monthOptions}
+        />
       </div>
 
       {/* Journal Table */}
@@ -173,7 +183,7 @@ export default function JournalEntriesPage() {
                   </td>
                 </tr>
               ) : (
-                data.entries.map((entry) => (
+                pagination.paginatedItems.map((entry) => (
                   <React.Fragment key={entry.id}>
                     <tr className="bg-slate-50/60">
                       <td className="px-4 py-2 font-medium text-slate-700 whitespace-nowrap">
@@ -218,6 +228,15 @@ export default function JournalEntriesPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.totalItems}
+          startItem={pagination.startItem}
+          endItem={pagination.endItem}
+          onPageChange={pagination.setPage}
+          itemLabel="vouchers"
+        />
       </div>
     </div>
   );

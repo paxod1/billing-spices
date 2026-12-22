@@ -7,6 +7,14 @@ import { formatDate, formatINR, isWithin24Hours } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 import { InvoicePrintModal, PrintableInvoice } from '@/components/modals/InvoicePrintModal';
 
 interface PurchaseInvoice {
@@ -60,6 +68,7 @@ export default function PurchasesPage() {
   const [invoices, setInvoices] = useState<PurchaseInvoice[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [search, setSearch] = useState('');
+  const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<PurchaseInvoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<PrintableInvoice | null>(null);
@@ -102,8 +111,14 @@ export default function PurchasesPage() {
     }
   };
 
+  const monthOptions = useMonthOptions(useMemo(() => invoices.map((i) => i.invoiceDate), [invoices]));
+
+  const periodFiltered = useMemo(() => {
+    return invoices.filter((inv) => matchesDatePeriod(inv.invoiceDate, dateFilter));
+  }, [invoices, dateFilter]);
+
   const filtered = useMemo(() => {
-    return invoices.filter((inv) => {
+    return periodFiltered.filter((inv) => {
       if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
       if (search.trim()) {
         const s = search.toLowerCase();
@@ -115,14 +130,16 @@ export default function PurchasesPage() {
       }
       return true;
     });
-  }, [invoices, statusFilter, search]);
+  }, [periodFiltered, statusFilter, search]);
+
+  const pagination = usePagination(filtered, 10, [statusFilter, search, dateFilter]);
 
   const kpis = useMemo(() => {
-    const totalPurchased = invoices.reduce((s, i) => s + i.totalAmount, 0);
-    const totalPaid = invoices.reduce((s, i) => s + i.paidAmount, 0);
-    const totalDue = invoices.reduce((s, i) => s + i.balanceDue, 0);
-    return { totalPurchased, totalPaid, totalDue, count: invoices.length };
-  }, [invoices]);
+    const totalPurchased = periodFiltered.reduce((s, i) => s + i.totalAmount, 0);
+    const totalPaid = periodFiltered.reduce((s, i) => s + i.paidAmount, 0);
+    const totalDue = periodFiltered.reduce((s, i) => s + i.balanceDue, 0);
+    return { totalPurchased, totalPaid, totalDue, count: periodFiltered.length };
+  }, [periodFiltered]);
 
   const toPrintable = (inv: PurchaseInvoice): PrintableInvoice => ({
     kind: 'PURCHASE',
@@ -194,7 +211,7 @@ export default function PurchasesPage() {
 
       {/* Search & Filter Bar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
+        <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
@@ -204,6 +221,7 @@ export default function PurchasesPage() {
             className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#689D4B]"
           />
         </div>
+        <DatePeriodFilter value={dateFilter} onChange={setDateFilter} monthOptions={monthOptions} />
         <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
           {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
             <button
@@ -253,7 +271,7 @@ export default function PurchasesPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((inv) => (
+                pagination.paginatedItems.map((inv) => (
                   <tr
                     key={inv.id}
                     onClick={() => setSelected(inv)}
@@ -337,6 +355,15 @@ export default function PurchasesPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.totalItems}
+          startItem={pagination.startItem}
+          endItem={pagination.endItem}
+          onPageChange={pagination.setPage}
+          itemLabel="purchase invoices"
+        />
       </div>
 
       {/* Slide-over Detail Drawer */}

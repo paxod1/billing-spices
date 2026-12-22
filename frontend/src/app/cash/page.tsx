@@ -6,6 +6,14 @@ import { apiGet } from '@/lib/api';
 import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 interface CashLedgerRow {
   id: number;
@@ -40,6 +48,7 @@ export default function CashPage() {
   const [data, setData] = useState<CashResponse | null>(null);
   const [accountFilter, setAccountFilter] = useState<'ALL' | '1000' | '1010'>('ALL');
   const [search, setSearch] = useState('');
+  const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -50,17 +59,23 @@ export default function CashPage() {
       .finally(() => setLoading(false));
   }, [refreshTick, accountFilter]);
 
+  const monthOptions = useMonthOptions((data?.ledger || []).map((r) => r.date));
+
   const filtered = useMemo(() => {
     const rows = data?.ledger || [];
-    if (!search.trim()) return rows;
-    const s = search.toLowerCase();
-    return rows.filter(
-      (r) =>
+    const s = search.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (!matchesDatePeriod(r.date, dateFilter)) return false;
+      if (!s) return true;
+      return (
         r.description.toLowerCase().includes(s) ||
         r.voucherNumber.toLowerCase().includes(s) ||
         (r.referenceId || '').toLowerCase().includes(s)
-    );
-  }, [data, search]);
+      );
+    });
+  }, [data, search, dateFilter]);
+
+  const pagination = usePagination(filtered, 10, [accountFilter, search, dateFilter]);
 
   return (
     <div className="space-y-5">
@@ -200,24 +215,31 @@ export default function CashPage() {
             className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#689D4B]"
           />
         </div>
-        <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
-          {[
-            { id: 'ALL', label: 'All Cash & Bank' },
-            { id: '1000', label: 'Cash in Hand Only' },
-            { id: '1010', label: 'Bank / UPI Only' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setAccountFilter(tab.id as 'ALL' | '1000' | '1010')}
-              className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${accountFilter === tab.id
-                ? 'bg-white text-slate-900 shadow-2xs font-semibold'
-                : 'text-slate-600'
-                }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <DatePeriodFilter
+            value={dateFilter}
+            onChange={setDateFilter}
+            monthOptions={monthOptions}
+          />
+          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+            {[
+              { id: 'ALL', label: 'All Cash & Bank' },
+              { id: '1000', label: 'Cash in Hand Only' },
+              { id: '1010', label: 'Bank / UPI Only' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setAccountFilter(tab.id as 'ALL' | '1000' | '1010')}
+                className={`px-3 py-1 text-xs font-medium rounded-md transition-colors ${accountFilter === tab.id
+                  ? 'bg-white text-slate-900 shadow-2xs font-semibold'
+                  : 'text-slate-600'
+                  }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -255,7 +277,7 @@ export default function CashPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((row) => (
+                pagination.paginatedItems.map((row) => (
                   <tr key={row.id} className="hover:bg-slate-50/80">
                     <td className="px-4 py-2.5 text-slate-600 whitespace-nowrap">
                       {formatDate(row.date)}
@@ -283,6 +305,15 @@ export default function CashPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          totalItems={pagination.totalItems}
+          startItem={pagination.startItem}
+          endItem={pagination.endItem}
+          onPageChange={pagination.setPage}
+          itemLabel="cash entries"
+        />
       </div>
     </div>
   );

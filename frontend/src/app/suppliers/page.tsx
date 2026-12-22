@@ -7,6 +7,14 @@ import { formatDate, formatINR } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 interface SupplierSummary {
   id: number;
@@ -50,6 +58,7 @@ export default function SuppliersPage() {
 
   const [detail, setDetail] = useState<Supplier360 | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [detailDateFilter, setDetailDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
 
   useEffect(() => {
     apiGet<SupplierSummary[]>('/api/suppliers')
@@ -67,6 +76,7 @@ export default function SuppliersPage() {
   }, [refreshTick]);
 
   const openSupplier360 = async (id: number) => {
+    setDetailDateFilter(DEFAULT_DATE_PERIOD);
     setDetailLoading(true);
     try {
       const data = await apiGet<Supplier360>(`/api/suppliers/${id}/ledger`);
@@ -86,6 +96,20 @@ export default function SuppliersPage() {
         (sup.address || '').toLowerCase().includes(s)
     );
   }, [suppliers, search]);
+
+  const suppliersPagination = usePagination(filtered, 10, [search]);
+
+  const detailMonthOptions = useMonthOptions((detail?.ledger || []).map((r) => r.date));
+
+  const filteredDetailLedger = useMemo(() => {
+    const rows = detail?.ledger || [];
+    return rows.filter((r) => matchesDatePeriod(r.date, detailDateFilter));
+  }, [detail, detailDateFilter]);
+
+  const detailPagination = usePagination(filteredDetailLedger, 10, [
+    detail?.supplier.id,
+    detailDateFilter,
+  ]);
 
   const kpis = useMemo(() => {
     const purchased = suppliers.reduce((s, c) => s + c.totalPurchased, 0);
@@ -168,7 +192,7 @@ export default function SuppliersPage() {
                   </td>
                 </tr>
               ) : (
-                filtered.map((s) => (
+                suppliersPagination.paginatedItems.map((s) => (
                   <tr
                     key={s.id}
                     onClick={() => openSupplier360(s.id)}
@@ -220,6 +244,15 @@ export default function SuppliersPage() {
             </tbody>
           </table>
         </div>
+        <TablePagination
+          page={suppliersPagination.page}
+          totalPages={suppliersPagination.totalPages}
+          totalItems={suppliersPagination.totalItems}
+          startItem={suppliersPagination.startItem}
+          endItem={suppliersPagination.endItem}
+          onPageChange={suppliersPagination.setPage}
+          itemLabel="suppliers"
+        />
       </div>
 
       {/* Supplier 360° Detail Drawer */}
@@ -297,6 +330,14 @@ export default function SuppliersPage() {
               </button>
             </div>
 
+            <div className="no-print">
+              <DatePeriodFilter
+                value={detailDateFilter}
+                onChange={setDetailDateFilter}
+                monthOptions={detailMonthOptions}
+              />
+            </div>
+
             <div className="border border-slate-200 rounded-lg overflow-hidden">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
@@ -311,14 +352,14 @@ export default function SuppliersPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {detail.ledger.length === 0 ? (
+                  {filteredDetailLedger.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-6 text-center text-slate-400">
-                        No transactions recorded for this supplier yet.
+                        No transactions recorded for this period.
                       </td>
                     </tr>
                   ) : (
-                    detail.ledger.map((row) => (
+                    detailPagination.paginatedItems.map((row) => (
                       <tr key={row.id} className="bg-white">
                         <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
                           {formatDate(row.date)}
@@ -344,6 +385,15 @@ export default function SuppliersPage() {
                   )}
                 </tbody>
               </table>
+              <TablePagination
+                page={detailPagination.page}
+                totalPages={detailPagination.totalPages}
+                totalItems={detailPagination.totalItems}
+                startItem={detailPagination.startItem}
+                endItem={detailPagination.endItem}
+                onPageChange={detailPagination.setPage}
+                itemLabel="entries"
+              />
             </div>
           </div>
         )}

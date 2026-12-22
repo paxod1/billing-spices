@@ -8,6 +8,15 @@ import { formatDate, formatINR, round2 } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard } from '@/components/ui/StatusBadge';
 import { Dropdown } from '@/components/ui/Dropdown';
+import { TablePagination, usePagination } from '@/components/ui/TablePagination';
+import {
+  DatePeriodFilter,
+  DatePeriodState,
+  DEFAULT_DATE_PERIOD,
+  getEffectiveDateBounds,
+  matchesDatePeriod,
+  useMonthOptions,
+} from '@/components/ui/DatePeriodFilter';
 
 const AnalyticsChart = dynamic(() => import('@/components/charts/AnalyticsChart'), {
   ssr: false,
@@ -87,6 +96,7 @@ export default function ExpensesDrawingsProfitPage() {
   const [expenseCategoryFilter, setExpenseCategoryFilter] = useState('ALL');
   const [reasonFilter, setReasonFilter] = useState('ALL');
   const [personFilter, setPersonFilter] = useState('ALL');
+  const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -122,19 +132,51 @@ export default function ExpensesDrawingsProfitPage() {
     return Array.from(set).sort();
   }, [expenses]);
 
+  const allActivityDates = useMemo(
+    () => [
+      ...expenses.map((e) => e.date),
+      ...drawings.map((d) => d.date),
+      ...(analytics?.monthly || []).map((m) => `${m.monthKey}-01`),
+    ],
+    [expenses, drawings, analytics]
+  );
+  const monthOptions = useMonthOptions(allActivityDates);
+
+  const filteredMonthly = useMemo(() => {
+    const rows = analytics?.monthly || [];
+    const bounds = getEffectiveDateBounds(dateFilter);
+    return rows.filter((m) => {
+      if (bounds.startDate && m.monthKey < bounds.startDate.slice(0, 7)) return false;
+      if (bounds.endDate && m.monthKey > bounds.endDate.slice(0, 7)) return false;
+      return true;
+    });
+  }, [analytics, dateFilter]);
+
   const filteredExpenses = useMemo(() => {
-    if (expenseCategoryFilter === 'ALL') return expenses;
-    return expenses.filter((e) => e.category.trim() === expenseCategoryFilter);
-  }, [expenses, expenseCategoryFilter]);
+    return expenses.filter((e) => {
+      if (!matchesDatePeriod(e.date, dateFilter)) return false;
+      if (expenseCategoryFilter !== 'ALL' && e.category.trim() !== expenseCategoryFilter) return false;
+      return true;
+    });
+  }, [expenses, expenseCategoryFilter, dateFilter]);
 
   const filteredDrawings = useMemo(() => {
     return drawings.filter((d) => {
+      if (!matchesDatePeriod(d.date, dateFilter)) return false;
       if (reasonFilter !== 'ALL' && d.reason.trim() !== reasonFilter) return false;
       const personName = d.partner?.name || d.takenFor?.trim() || 'Self / Unspecified';
       if (personFilter !== 'ALL' && personName !== personFilter) return false;
       return true;
     });
-  }, [drawings, reasonFilter, personFilter]);
+  }, [drawings, reasonFilter, personFilter, dateFilter]);
+
+  const monthlyPagination = usePagination(filteredMonthly, 10, [dateFilter]);
+  const expensesPagination = usePagination(filteredExpenses, 10, [expenseCategoryFilter, dateFilter]);
+  const drawingsPagination = usePagination(filteredDrawings, 10, [
+    reasonFilter,
+    personFilter,
+    dateFilter,
+  ]);
 
   return (
     <div className="space-y-5">
@@ -277,8 +319,13 @@ export default function ExpensesDrawingsProfitPage() {
           </button>
         </div>
 
-        {tab === 'EXPENSES' && (
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <DatePeriodFilter
+            value={dateFilter}
+            onChange={setDateFilter}
+            monthOptions={monthOptions}
+          />
+          {tab === 'EXPENSES' && (
             <Dropdown
               className="w-56"
               value={expenseCategoryFilter}
@@ -288,31 +335,31 @@ export default function ExpensesDrawingsProfitPage() {
                 ...expenseCategories.map((c) => ({ value: c, label: c })),
               ]}
             />
-          </div>
-        )}
+          )}
 
-        {tab === 'DRAWINGS' && (
-          <div className="flex items-center gap-2 flex-nowrap">
-            <Dropdown
-              className="w-52"
-              value={personFilter}
-              onChange={setPersonFilter}
-              options={[
-                { value: 'ALL', label: 'All Partners / Persons' },
-                ...(analytics?.byPerson.map((p) => ({ value: p.person, label: p.person })) || []),
-              ]}
-            />
-            <Dropdown
-              className="w-48"
-              value={reasonFilter}
-              onChange={setReasonFilter}
-              options={[
-                { value: 'ALL', label: 'All Reasons' },
-                ...(analytics?.byReason.map((r) => ({ value: r.reason, label: r.reason })) || []),
-              ]}
-            />
-          </div>
-        )}
+          {tab === 'DRAWINGS' && (
+            <div className="flex items-center gap-2 flex-nowrap">
+              <Dropdown
+                className="w-52"
+                value={personFilter}
+                onChange={setPersonFilter}
+                options={[
+                  { value: 'ALL', label: 'All Partners / Persons' },
+                  ...(analytics?.byPerson.map((p) => ({ value: p.person, label: p.person })) || []),
+                ]}
+              />
+              <Dropdown
+                className="w-48"
+                value={reasonFilter}
+                onChange={setReasonFilter}
+                options={[
+                  { value: 'ALL', label: 'All Reasons' },
+                  ...(analytics?.byReason.map((r) => ({ value: r.reason, label: r.reason })) || []),
+                ]}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* TAB 1: Monthly Profit vs Withdrawals Overview */}
@@ -327,8 +374,8 @@ export default function ExpensesDrawingsProfitPage() {
               Compare how much profit the business earned each month against what was withdrawn
             </p>
             <div className="h-72 w-full">
-              {analytics && analytics.monthly.length > 0 ? (
-                <AnalyticsChart data={analytics.monthly} />
+              {filteredMonthly.length > 0 ? (
+                <AnalyticsChart data={filteredMonthly} />
               ) : (
                 <div className="h-full flex items-center justify-center text-xs text-slate-400">
                   Record sales, expenses, or owner drawings to view the monthly comparison chart.
@@ -366,14 +413,14 @@ export default function ExpensesDrawingsProfitPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {!analytics?.monthly.length ? (
+                  {!filteredMonthly.length ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-slate-400">
-                        No monthly transactions recorded yet.
+                        No monthly transactions recorded for this period.
                       </td>
                     </tr>
                   ) : (
-                    analytics.monthly.map((m) => (
+                    monthlyPagination.paginatedItems.map((m) => (
                       <tr key={m.monthKey} className="hover:bg-slate-50/70">
                         <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
                           {m.monthLabel}
@@ -406,6 +453,15 @@ export default function ExpensesDrawingsProfitPage() {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={monthlyPagination.page}
+              totalPages={monthlyPagination.totalPages}
+              totalItems={monthlyPagination.totalItems}
+              startItem={monthlyPagination.startItem}
+              endItem={monthlyPagination.endItem}
+              onPageChange={monthlyPagination.setPage}
+              itemLabel="months"
+            />
           </div>
 
           {/* Withdrawals Breakdown By Reason */}
@@ -462,7 +518,7 @@ export default function ExpensesDrawingsProfitPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredExpenses.map((e) => (
+                  expensesPagination.paginatedItems.map((e) => (
                     <tr key={e.id} className="hover:bg-slate-50/80">
                       <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
                         {e.expenseNumber}
@@ -486,6 +542,15 @@ export default function ExpensesDrawingsProfitPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={expensesPagination.page}
+            totalPages={expensesPagination.totalPages}
+            totalItems={expensesPagination.totalItems}
+            startItem={expensesPagination.startItem}
+            endItem={expensesPagination.endItem}
+            onPageChange={expensesPagination.setPage}
+            itemLabel="expenses"
+          />
         </div>
       )}
 
@@ -525,7 +590,7 @@ export default function ExpensesDrawingsProfitPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredDrawings.map((d) => (
+                  drawingsPagination.paginatedItems.map((d) => (
                     <tr key={d.id} className="hover:bg-slate-50/80">
                       <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
                         {d.drawingNumber}
@@ -582,6 +647,15 @@ export default function ExpensesDrawingsProfitPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={drawingsPagination.page}
+            totalPages={drawingsPagination.totalPages}
+            totalItems={drawingsPagination.totalItems}
+            startItem={drawingsPagination.startItem}
+            endItem={drawingsPagination.endItem}
+            onPageChange={drawingsPagination.setPage}
+            itemLabel="drawings"
+          />
         </div>
       )}
     </div>

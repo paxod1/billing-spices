@@ -178,16 +178,34 @@ function Get-FileHashSafe([string]$Path) {
   return ''
 }
 
+function Get-SourceStamp([string]$RootDir) {
+  $latestTicks = 0L
+  $fileCount = 0
+  foreach ($sub in @('frontend\src', 'backend\src')) {
+    $dir = Join-Path $RootDir $sub
+    if (Test-Path -LiteralPath $dir) {
+      Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
+        $fileCount++
+        if ($_.LastWriteTimeUtc.Ticks -gt $latestTicks) {
+          $latestTicks = $_.LastWriteTimeUtc.Ticks
+        }
+      }
+    }
+  }
+  return "${fileCount}:${latestTicks}"
+}
+
 try {
   Write-LaunchLog 'Desktop shortcut clicked.'
 
-  $state = @{ commit = ''; pkgHash = ''; schemaHash = '' }
+  $state = @{ commit = ''; pkgHash = ''; schemaHash = ''; srcStamp = '' }
   if (Test-Path -LiteralPath $StateFile) {
     try {
       $loaded = Get-Content -LiteralPath $StateFile -Raw | ConvertFrom-Json
       if ($loaded.commit) { $state.commit = [string]$loaded.commit }
       if ($loaded.pkgHash) { $state.pkgHash = [string]$loaded.pkgHash }
       if ($loaded.schemaHash) { $state.schemaHash = [string]$loaded.schemaHash }
+      if ($loaded.srcStamp) { $state.srcStamp = [string]$loaded.srcStamp }
     } catch { }
   }
 
@@ -305,10 +323,17 @@ try {
     Remove-Item Env:\BRAND_NAME, Env:\BRAND_TAGLINE, Env:\BRAND_SUBTAGLINE, Env:\BRAND_ADDRESS, Env:\BRAND_EMAIL -ErrorAction SilentlyContinue
   }
 
+  $curSrcStamp = Get-SourceStamp $RepoDir
+  if ($state.srcStamp -and ($state.srcStamp -ne $curSrcStamp)) {
+    $codeUpdated = $true
+    Write-LaunchLog "Detected local source changes ($($state.srcStamp) -> $curSrcStamp)."
+  }
+
   @{
     commit     = $currentHead
     pkgHash    = $curPkgHash
     schemaHash = $curSchemaHash
+    srcStamp   = $curSrcStamp
   } | ConvertTo-Json | Set-Content -LiteralPath $StateFile -Encoding UTF8
 
   # 4. Serialize concurrent shortcut clicks per brand so rapid double-clicks never double-spawn servers

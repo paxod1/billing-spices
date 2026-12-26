@@ -1,6 +1,7 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { apiGet, apiPost } from '@/lib/api';
 
@@ -303,45 +304,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }}
     >
       {children}
-      {toasts.length > 0 && (
-        <div className="fixed top-5 right-5 z-[250] flex flex-col gap-3 items-end pointer-events-none no-print">
-          {toasts.map((t) => (
-            <div
-              key={t.id}
-              role="alert"
-              className="pointer-events-auto relative bg-white rounded-xl border border-slate-200/90 px-5 py-3.5 shadow-[0_12px_32px_rgba(15,23,42,0.12)] flex items-center gap-3.5 min-w-[290px] max-w-md transition-all"
-            >
-              <button
-                type="button"
-                onClick={() => dismissToast(t.id)}
-                aria-label="Close notification"
-                className="absolute -top-2.5 -left-2.5 w-6 h-6 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-500 hover:text-slate-900 hover:border-slate-300 transition-colors"
+      {typeof document !== 'undefined' &&
+        toasts.length > 0 &&
+        createPortal(
+          <div
+            className="fixed top-5 right-5 flex flex-col gap-3 items-end pointer-events-none no-print"
+            style={{ zIndex: 99999 }}
+          >
+            {toasts.map((t) => (
+              <div
+                key={t.id}
+                role="alert"
+                className="pointer-events-auto relative bg-white rounded-xl border border-slate-200 px-5 py-3.5 flex items-center gap-3.5 min-w-[290px] max-w-md transition-all"
+                style={{ boxShadow: '0 12px 32px rgba(15, 23, 42, 0.14)' }}
               >
-                <X className="w-3.5 h-3.5" />
-              </button>
-
-              {t.type === 'error' ? (
-                <AlertCircle className="w-6 h-6 text-rose-500 shrink-0" strokeWidth={2} />
-              ) : (
-                <CheckCircle2 className="w-6 h-6 text-[#16A34A] shrink-0" strokeWidth={2} />
-              )}
-
-              <div className="min-w-0 flex-1">
-                <div
-                  className={`text-sm font-bold leading-tight ${
-                    t.type === 'error' ? 'text-rose-600' : 'text-[#16A34A]'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => dismissToast(t.id)}
+                  aria-label="Close notification"
+                  className="absolute w-6 h-6 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-500 hover:text-slate-900 hover:border-slate-300 transition-colors"
+                  style={{ top: -10, left: -10 }}
                 >
-                  {t.title || (t.type === 'error' ? 'error!' : 'success!')}
-                </div>
-                <div className="text-[13px] font-medium text-slate-600 leading-snug mt-0.5 break-words">
-                  {t.message}
+                  <X className="w-3.5 h-3.5" />
+                </button>
+
+                {t.type === 'error' ? (
+                  <AlertCircle className="w-6 h-6 text-rose-500 shrink-0" strokeWidth={2} />
+                ) : (
+                  <CheckCircle2 className="w-6 h-6 text-[#16A34A] shrink-0" strokeWidth={2} />
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div
+                    className={`text-sm font-bold leading-tight ${
+                      t.type === 'error' ? 'text-rose-600' : 'text-[#16A34A]'
+                    }`}
+                  >
+                    {t.title || (t.type === 'error' ? 'error!' : 'success!')}
+                  </div>
+                  <div className="text-[13px] font-medium text-slate-600 leading-snug mt-0.5 break-words">
+                    {t.message}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>,
+          document.body
+        )}
     </AppContext.Provider>
   );
 }

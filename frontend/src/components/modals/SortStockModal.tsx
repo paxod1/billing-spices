@@ -180,6 +180,22 @@ export function SortStockModal({
       return;
     }
 
+    for (let i = 0; i < outputs.length; i++) {
+      const r = outputs[i];
+      const hasNameOrId = r.mode === 'EXISTING' ? Boolean(r.productId) : Boolean(r.newName.trim());
+      const hasQty = Number(r.qty) > 0;
+      if (hasNameOrId && !hasQty) {
+        reportError(`Grade Row #${i + 1}: Please enter an output quantity greater than zero.`);
+        return;
+      }
+      if (!hasNameOrId && hasQty) {
+        reportError(
+          `Grade Row #${i + 1}: Please ${r.mode === 'EXISTING' ? 'select an existing spice' : 'enter a new graded spice name'}.`
+        );
+        return;
+      }
+    }
+
     const validRows = outputs.filter((r) => {
       const hasTarget =
         (r.mode === 'EXISTING' && r.productId) || (r.mode === 'NEW' && r.newName.trim());

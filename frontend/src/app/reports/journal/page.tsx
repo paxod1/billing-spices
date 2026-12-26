@@ -45,7 +45,7 @@ interface JournalResponse {
 }
 
 export default function JournalEntriesPage() {
-  const { refreshTick } = useApp();
+  const { refreshTick, showToast } = useApp();
   const [data, setData] = useState<JournalResponse | null>(null);
   const [search, setSearch] = useState('');
   const [refType, setRefType] = useState('ALL');
@@ -72,9 +72,11 @@ export default function JournalEntriesPage() {
           return Array.from(next);
         });
       })
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load journal entries', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick, refType, effectiveBounds.startDate, effectiveBounds.endDate, search]);
+  }, [refreshTick, refType, effectiveBounds.startDate, effectiveBounds.endDate, search, showToast]);
 
   const entries = data?.entries || [];
   const pagination = usePagination(entries, 10, [refType, dateFilter, search]);

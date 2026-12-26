@@ -174,16 +174,20 @@ export default function InventoryPage() {
   useEffect(() => {
     apiGet<Product[]>('/api/products')
       .then(setProducts)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load spice inventory', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   // Refresh open drawer when refreshTick changes
   useEffect(() => {
     if (!stockDetail) return;
     apiGet<ProductStockDetail>(`/api/products/${stockDetail.product.id}/stock-detail`)
       .then(setStockDetail)
-      .catch(() => {});
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to refresh stock details', 'error');
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshTick]);
 
@@ -193,6 +197,8 @@ export default function InventoryPage() {
     try {
       const data = await apiGet<ProductStockDetail>(`/api/products/${id}/stock-detail`);
       setStockDetail(data);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load stock details', 'error');
     } finally {
       setDetailLoading(false);
     }

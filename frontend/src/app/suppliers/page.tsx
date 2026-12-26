@@ -51,7 +51,7 @@ interface Supplier360 {
 }
 
 export default function SuppliersPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, showToast } = useApp();
   const [suppliers, setSuppliers] = useState<SupplierSummary[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -63,15 +63,19 @@ export default function SuppliersPage() {
   useEffect(() => {
     apiGet<SupplierSummary[]>('/api/suppliers')
       .then(setSuppliers)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load suppliers', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   useEffect(() => {
     if (!detail) return;
     apiGet<Supplier360>(`/api/suppliers/${detail.supplier.id}/ledger`)
       .then(setDetail)
-      .catch(() => {});
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to refresh supplier ledger', 'error');
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshTick]);
 
@@ -81,6 +85,8 @@ export default function SuppliersPage() {
     try {
       const data = await apiGet<Supplier360>(`/api/suppliers/${id}/ledger`);
       setDetail(data);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load supplier ledger', 'error');
     } finally {
       setDetailLoading(false);
     }

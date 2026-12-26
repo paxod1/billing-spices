@@ -88,9 +88,10 @@ interface AppContextValue {
   totalLiquidCash: number;
   company: CompanySetting | null;
   brand: BrandInfo;
-  toast: { id: number; message: string; type: 'success' | 'error' } | null;
-  showToast: (message: string, type?: 'success' | 'error') => void;
-  dismissToast: () => void;
+  toast: { id: number; message: string; type: 'success' | 'error'; title?: string } | null;
+  toasts: Array<{ id: number; message: string; type: 'success' | 'error'; title?: string }>;
+  showToast: (message: string, type?: 'success' | 'error', title?: string) => void;
+  dismissToast: (id?: number) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -111,30 +112,63 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     subTagline: process.env.NEXT_PUBLIC_BRAND_SUBTAGLINE || 'Spice Billing & Accounting ERP',
     address: process.env.NEXT_PUBLIC_BRAND_ADDRESS || 'Kerala, India',
   });
-  const [toast, setToast] = useState<{ id: number; message: string; type: 'success' | 'error' } | null>(
-    null
+  const [toasts, setToasts] = useState<
+    Array<{ id: number; message: string; type: 'success' | 'error'; title?: string }>
+  >([]);
+  const toastTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  const dismissToast = useCallback((id?: number) => {
+    if (id === undefined) {
+      toastTimersRef.current.forEach((timer) => clearTimeout(timer));
+      toastTimersRef.current.clear();
+      setToasts([]);
+      return;
+    }
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const showToast = useCallback(
+    (message: string, type: 'success' | 'error' = 'success', title?: string) => {
+      const id = Date.now() + Math.random();
+      setToasts((prev) => [...prev.slice(-3), { id, message, type, title }]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 4500);
+      toastTimersRef.current.set(id, timer);
+    },
+    []
   );
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const dismissToast = useCallback(() => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = null;
-    }
-    setToast(null);
-  }, []);
-
-  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
-    if (toastTimerRef.current) {
-      clearTimeout(toastTimerRef.current);
-    }
-    const id = Date.now() + Math.random();
-    setToast({ id, message, type });
-    toastTimerRef.current = setTimeout(() => {
-      setToast((prev) => (prev?.id === id ? null : prev));
-      toastTimerRef.current = null;
-    }, 4000);
-  }, []);
+  // Global uncaught error / unhandled rejection handler ("bug time" toast)
+  useEffect(() => {
+    const onWindowError = (event: ErrorEvent) => {
+      if (!event.message || event.message.includes('ResizeObserver')) return;
+      showToast(event.message, 'error', 'unexpected error!');
+    };
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      const reason = event.reason;
+      const msg =
+        reason instanceof Error
+          ? reason.message
+          : typeof reason === 'string'
+            ? reason
+            : 'An unexpected error occurred.';
+      if (!msg || msg.includes('ResizeObserver')) return;
+      showToast(msg, 'error', 'error!');
+    };
+    window.addEventListener('error', onWindowError);
+    window.addEventListener('unhandledrejection', onUnhandledRejection);
+    return () => {
+      window.removeEventListener('error', onWindowError);
+      window.removeEventListener('unhandledrejection', onUnhandledRejection);
+    };
+  }, [showToast]);
 
   // Fetch active brand identity & verify existing session on startup
   useEffect(() => {
@@ -262,37 +296,50 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         totalLiquidCash,
         company,
         brand,
-        toast,
+        toast: toasts[toasts.length - 1] || null,
+        toasts,
         showToast,
         dismissToast,
       }}
     >
       {children}
-      {toast && (
-        <div className="fixed top-4 right-4 z-[200] max-w-md no-print">
-          <div
-            role="alert"
-            className={`px-4 py-3 rounded-xl shadow-xl border text-xs font-semibold flex items-start gap-2.5 ${
-              toast.type === 'error'
-                ? 'bg-rose-600 text-white border-rose-700'
-                : 'bg-[#43682F] text-white border-[#375328]'
-            }`}
-          >
-            {toast.type === 'error' ? (
-              <AlertCircle className="w-4 h-4 text-rose-100 shrink-0 mt-0.5" />
-            ) : (
-              <CheckCircle2 className="w-4 h-4 text-emerald-100 shrink-0 mt-0.5" />
-            )}
-            <span className="flex-1 leading-relaxed">{toast.message}</span>
-            <button
-              type="button"
-              onClick={dismissToast}
-              aria-label="Close notification"
-              className="p-0.5 rounded hover:bg-white/15 text-white/80 hover:text-white shrink-0"
+      {toasts.length > 0 && (
+        <div className="fixed top-5 right-5 z-[250] flex flex-col gap-3 items-end pointer-events-none no-print">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              role="alert"
+              className="pointer-events-auto relative bg-white rounded-xl border border-slate-200/90 px-5 py-3.5 shadow-[0_12px_32px_rgba(15,23,42,0.12)] flex items-center gap-3.5 min-w-[290px] max-w-md transition-all"
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => dismissToast(t.id)}
+                aria-label="Close notification"
+                className="absolute -top-2.5 -left-2.5 w-6 h-6 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-500 hover:text-slate-900 hover:border-slate-300 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+
+              {t.type === 'error' ? (
+                <AlertCircle className="w-6 h-6 text-rose-500 shrink-0" strokeWidth={2} />
+              ) : (
+                <CheckCircle2 className="w-6 h-6 text-[#16A34A] shrink-0" strokeWidth={2} />
+              )}
+
+              <div className="min-w-0 flex-1">
+                <div
+                  className={`text-sm font-bold leading-tight ${
+                    t.type === 'error' ? 'text-rose-600' : 'text-[#16A34A]'
+                  }`}
+                >
+                  {t.title || (t.type === 'error' ? 'error!' : 'success!')}
+                </div>
+                <div className="text-[13px] font-medium text-slate-600 leading-snug mt-0.5 break-words">
+                  {t.message}
+                </div>
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </AppContext.Provider>

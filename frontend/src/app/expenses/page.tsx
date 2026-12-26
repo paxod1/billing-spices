@@ -85,7 +85,7 @@ interface MonthlyAnalytics {
 }
 
 export default function ExpensesDrawingsProfitPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, showToast } = useApp();
   const [tab, setTab] = useState<'PROFIT' | 'EXPENSES' | 'DRAWINGS'>('PROFIT');
 
   const [expenses, setExpenses] = useState<ExpenseRow[]>([]);
@@ -112,9 +112,14 @@ export default function ExpensesDrawingsProfitPage() {
         setPartners(prts);
         setAnalytics(an);
       })
-      .catch(() => {})
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to load expenses & drawings data',
+          'error'
+        );
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   const totalExpenses = useMemo(
     () => analytics?.totals.operatingExpenses ?? round2(expenses.reduce((s, e) => s + e.amount, 0)),

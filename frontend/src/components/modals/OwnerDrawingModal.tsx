@@ -110,7 +110,12 @@ export function OwnerDrawingModal() {
           setSelectedDrawingId(refundable.length === 1 ? String(refundable[0].id) : '');
         }
       })
-      .catch(() => {});
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Failed to load partners & withdrawals';
+        setError(msg);
+        showToast(msg, 'error');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activeModal, modalPayload.partnerId, modalPayload.drawingId]);
 
   const availableBalance = accountCode === '1000' ? cashInHand : bankBalance;

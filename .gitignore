@@ -9,6 +9,7 @@ dist-zip/
 backend/dist/
 frontend/.next/
 frontend/.next-desktop/
+frontend/.next-verify/
 frontend/out/
 frontend/next-env.d.ts
 *.tsbuildinfo

@@ -81,9 +81,11 @@ export default function SalesPage() {
         setInvoices(rows);
         setSelected((prev) => (prev ? rows.find((r) => r.id === prev.id) || null : null));
       })
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load sales invoices', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   const handleConfirmDelete = async (e: React.FormEvent) => {
     e.preventDefault();

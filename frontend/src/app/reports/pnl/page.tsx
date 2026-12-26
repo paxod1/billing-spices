@@ -22,7 +22,7 @@ interface PnlData {
 }
 
 export default function ProfitAndLossPage() {
-  const { refreshTick, company, brand } = useApp();
+  const { refreshTick, company, brand, showToast } = useApp();
   const brandName = company?.companyName || brand.companyName;
   const [data, setData] = useState<PnlData | null>(null);
   const [startDate, setStartDate] = useState('');
@@ -35,9 +35,14 @@ export default function ProfitAndLossPage() {
     if (endDate) params.set('endDate', endDate);
     apiGet<PnlData>(`/api/reports/pnl?${params.toString()}`)
       .then(setData)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(
+          err instanceof Error ? err.message : 'Failed to load Profit & Loss report',
+          'error'
+        );
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick, startDate, endDate]);
+  }, [refreshTick, startDate, endDate, showToast]);
 
   return (
     <div className="space-y-5">

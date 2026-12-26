@@ -85,7 +85,12 @@ export function SalesPaymentModal() {
           }
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load pending sales invoices'));
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : 'Failed to load pending sales invoices';
+        setError(msg);
+        showToast(msg, 'error');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, modalPayload.customerId, modalPayload.salesInvoiceId]);
 
   const selectedCustomer = useMemo(() => {

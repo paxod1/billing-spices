@@ -52,7 +52,7 @@ interface Customer360 {
 }
 
 export default function CustomersPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, showToast } = useApp();
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -64,16 +64,20 @@ export default function CustomersPage() {
   useEffect(() => {
     apiGet<CustomerSummary[]>('/api/customers')
       .then(setCustomers)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load customers', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   // Refresh open 360 drawer if refreshTick increments
   useEffect(() => {
     if (!detail) return;
     apiGet<Customer360>(`/api/customers/${detail.customer.id}/ledger`)
       .then(setDetail)
-      .catch(() => {});
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to refresh customer ledger', 'error');
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshTick]);
 
@@ -83,6 +87,8 @@ export default function CustomersPage() {
     try {
       const data = await apiGet<Customer360>(`/api/customers/${id}/ledger`);
       setDetail(data);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to load customer ledger', 'error');
     } finally {
       setDetailLoading(false);
     }

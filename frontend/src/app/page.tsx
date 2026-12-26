@@ -91,7 +91,7 @@ interface DashboardData {
 }
 
 export default function DashboardPage() {
-  const { refreshTick, openModal, company, brand } = useApp();
+  const { refreshTick, openModal, company, brand, showToast } = useApp();
   const brandName = company?.companyName || brand.companyName;
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -99,9 +99,11 @@ export default function DashboardPage() {
   useEffect(() => {
     apiGet<DashboardData>('/api/dashboard')
       .then(setData)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load dashboard data', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   if (loading && !data) {
     return (

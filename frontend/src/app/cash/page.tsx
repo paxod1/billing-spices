@@ -44,7 +44,7 @@ interface CashResponse {
 }
 
 export default function CashPage() {
-  const { refreshTick, openModal } = useApp();
+  const { refreshTick, openModal, showToast } = useApp();
   const [data, setData] = useState<CashResponse | null>(null);
   const [accountFilter, setAccountFilter] = useState<'ALL' | '1000' | '1010'>('ALL');
   const [search, setSearch] = useState('');
@@ -55,9 +55,11 @@ export default function CashPage() {
     const q = accountFilter !== 'ALL' ? `?accountCode=${accountFilter}` : '';
     apiGet<CashResponse>(`/api/cash${q}`)
       .then(setData)
-      .catch(() => { })
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load cash ledger', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick, accountFilter]);
+  }, [refreshTick, accountFilter, showToast]);
 
   const monthOptions = useMonthOptions((data?.ledger || []).map((r) => r.date));
 

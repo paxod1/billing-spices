@@ -36,8 +36,10 @@ export default function SettingsPage() {
           defaultUnit: s.defaultUnit,
         })
       )
-      .catch(() => {});
-  }, []);
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load company settings', 'error');
+      });
+  }, [showToast]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();

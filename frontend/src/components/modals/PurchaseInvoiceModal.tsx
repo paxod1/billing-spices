@@ -340,6 +340,23 @@ export function PurchaseInvoiceModal() {
       reportError('Please select an invoice date.');
       return;
     }
+    for (let i = 0; i < items.length; i++) {
+      const row = items[i];
+      const touched = Boolean(row.productId || row.qty.trim() || row.ratePerKg.trim());
+      if (!touched) continue;
+      if (!row.productId) {
+        reportError(`Row #${i + 1}: Please select a spice.`);
+        return;
+      }
+      if (!(Number(row.qty) > 0)) {
+        reportError(`Row #${i + 1}: Please enter a quantity greater than zero.`);
+        return;
+      }
+      if (!(Number(row.ratePerKg) > 0)) {
+        reportError(`Row #${i + 1}: Please enter a purchase rate per KG greater than zero.`);
+        return;
+      }
+    }
     const validItems = items.filter((r) => r.productId && Number(r.qty) > 0 && Number(r.ratePerKg) > 0);
     if (validItems.length === 0) {
       reportError('Please complete at least one spice line item with quantity and rate per KG.');

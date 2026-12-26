@@ -26,16 +26,18 @@ interface TrialBalanceData {
 }
 
 export default function TrialBalancePage() {
-  const { refreshTick } = useApp();
+  const { refreshTick, showToast } = useApp();
   const [data, setData] = useState<TrialBalanceData | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     apiGet<TrialBalanceData>('/api/reports/trial-balance')
       .then(setData)
-      .catch(() => {})
+      .catch((err) => {
+        showToast(err instanceof Error ? err.message : 'Failed to load Trial Balance', 'error');
+      })
       .finally(() => setLoading(false));
-  }, [refreshTick]);
+  }, [refreshTick, showToast]);
 
   return (
     <div className="space-y-5">

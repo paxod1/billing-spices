@@ -77,7 +77,12 @@ export function PurchasePaymentModal() {
           setSupplierId('');
         }
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load suppliers'));
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : 'Failed to load suppliers';
+        setError(msg);
+        showToast(msg, 'error');
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, modalPayload.supplierId]);
 
   useEffect(() => {
@@ -100,8 +105,13 @@ export function PurchasePaymentModal() {
         }
         setAllocations(initAlloc);
       })
-      .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load supplier invoices'))
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : 'Failed to load supplier invoices';
+        setError(msg);
+        showToast(msg, 'error');
+      })
       .finally(() => setFetchingInvoices(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, supplierId, modalPayload.purchaseInvoiceId]);
 
   const selectedSupplier = useMemo(

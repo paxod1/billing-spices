@@ -27,11 +27,13 @@ import {
   Loader2,
   ShieldCheck,
   Calculator,
+  Bot,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import { formatINR } from '@/lib/format';
 import { LoginScreen } from '@/components/auth/LoginScreen';
 import { PhoneCalculator } from '@/components/ui/PhoneCalculator';
+import { AIChatModal } from '@/components/modals/AIChatModal';
 import { CashAdjustModal } from '@/components/modals/CashAdjustModal';
 import {
   QuickCustomerModal,
@@ -90,12 +92,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const brandSub = brand.subTagline || company?.tagline || 'Spice Billing ERP';
   const [collapsed, setCollapsed] = useState(false);
   const [calcOpen, setCalcOpen] = useState(false);
+  const [aiChatOpen, setAiChatOpen] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey && e.key.toLowerCase() === 'c') {
         e.preventDefault();
         setCalcOpen((v) => !v);
+      } else if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setAiChatOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -329,6 +335,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
             <button
               type="button"
+              onClick={() => setAiChatOpen((v) => !v)}
+              title="Open AI Voice & Chat Assistant — English & Malayalam (Alt+A)"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
+                aiChatOpen
+                  ? 'bg-[#689D4B] text-white border-[#55843B]'
+                  : 'bg-[#F4F9F1] text-[#43682F] border-[#C9E2BA] hover:bg-[#E5F1DE]'
+              }`}
+            >
+              <Bot className="w-3.5 h-3.5" />
+              AI Bot
+            </button>
+            <button
+              type="button"
               onClick={() => setCalcOpen((v) => !v)}
               title="Open Phone Calculator (Alt+C)"
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap ${
@@ -385,6 +404,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ExpenseModal />
       <OwnerDrawingModal />
       <PhoneCalculator open={calcOpen} onClose={() => setCalcOpen(false)} />
+      <AIChatModal open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
     </div>
   );
 }

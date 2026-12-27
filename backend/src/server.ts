@@ -6,6 +6,7 @@ import authRoutes from './routes/authRoutes';
 import masterRoutes from './routes/masterRoutes';
 import transactionRoutes from './routes/transactionRoutes';
 import reportRoutes from './routes/reportRoutes';
+import aiRoutes from './routes/aiRoutes';
 import { requireAuth } from './middleware/authMiddleware';
 import { getBrandConfig } from './utils/brand';
 
@@ -26,6 +27,7 @@ app.use('/api', authRoutes);
 app.use('/api', requireAuth, masterRoutes);
 app.use('/api', requireAuth, transactionRoutes);
 app.use('/api', requireAuth, reportRoutes);
+app.use('/api', requireAuth, aiRoutes);
 
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
   if (err instanceof ZodError) {

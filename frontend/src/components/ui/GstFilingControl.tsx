@@ -6,6 +6,7 @@ import { Dropdown } from '@/components/ui/Dropdown';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { formatMonthKeyLabel, toMonthKey } from '@/components/ui/DatePeriodFilter';
 import { formatDate, formatINR, round2 } from '@/lib/format';
+import { apiGet } from '@/lib/api';
 
 export interface GstInvoiceLike {
   id: number;
@@ -16,6 +17,7 @@ export interface GstInvoiceLike {
   subtotal: number;
   taxAmount: number;
   totalAmount: number;
+  totalCogs?: number;
   gstFiled: boolean;
   gstFiledMonth?: string | null;
 }
@@ -466,6 +468,23 @@ export function GstFiledSummaryPanel({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
+  const [counterpartInvoices, setCounterpartInvoices] = useState<GstInvoiceLike[]>([]);
+
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    const endpoint = kind === 'SALE' ? '/api/purchases' : '/api/sales';
+    apiGet<GstInvoiceLike[]>(endpoint)
+      .then((rows) => {
+        if (active && Array.isArray(rows)) setCounterpartInvoices(rows);
+      })
+      .catch(() => {
+        // Non-blocking reference fetch; keep fallback empty array
+      });
+    return () => {
+      active = false;
+    };
+  }, [expanded, kind, invoices]);
 
   const yearOptions = useMemo(() => {
     const years = new Set<string>();
@@ -614,6 +633,45 @@ export function GstFiledSummaryPanel({
       }
     );
   }, [monthlyRows, selectedFiledMonth]);
+
+  // Net Output vs Input GST Reference (for Unfiled & Filed docs — reference only)
+  const gstNetReference = useMemo(() => {
+    const salesList = kind === 'SALE' ? invoices : counterpartInvoices;
+    const purchasesList = kind === 'PURCHASE' ? invoices : counterpartInvoices;
+
+    const calcPair = (filedFlag: boolean) => {
+      const sRows = salesList.filter(
+        (i) => i.withTax && i.gstFiled === filedFlag && matchesYear(i, filedFlag)
+      );
+      const pRows = purchasesList.filter(
+        (i) => i.withTax && i.gstFiled === filedFlag && matchesYear(i, filedFlag)
+      );
+      const outputGst = round2(sRows.reduce((s, r) => s + r.taxAmount, 0));
+      const inputGst = round2(pRows.reduce((s, r) => s + r.taxAmount, 0));
+      const netRaw = round2(outputGst - inputGst);
+      const salesTaxable = round2(sRows.reduce((s, r) => s + r.subtotal, 0));
+      const salesProfit = round2(
+        sRows.reduce((s, r) => s + (r.subtotal - (r.totalCogs ?? 0)), 0)
+      );
+      const hasSalesCostData = sRows.some((r) => typeof r.totalCogs === 'number');
+
+      return {
+        salesCount: sRows.length,
+        purchaseCount: pRows.length,
+        salesTaxable,
+        salesProfit: hasSalesCostData ? salesProfit : null,
+        outputGst,
+        inputGst,
+        netPayable: round2(Math.max(0, netRaw)),
+        itcSurplus: round2(Math.max(0, -netRaw)),
+      };
+    };
+
+    return {
+      unfiled: calcPair(false),
+      filed: calcPair(true),
+    };
+  }, [kind, invoices, counterpartInvoices, selectedYear]);
 
   if (taxInvoices.length === 0) {
     return null;
@@ -906,6 +964,102 @@ export function GstFiledSummaryPanel({
               <strong>GST Filed?</strong> column or click <strong>File Monthly GST</strong> above.
             </div>
           )}
+
+          {/* Muted Reference-Only Strip: Output GST (Sales) - Input GST Credit (Purchases) */}
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5 text-xs text-slate-600 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-[11px] font-semibold text-slate-600">
+                Input GST vs Output GST Estimate ({yearHeading})
+              </div>
+              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+                For Reference Only
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Unfiled Tax Payable Reference */}
+              <div className="min-w-0 p-3 rounded-lg bg-white/80 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                  <span>Unfiled Docs — Tax to Pay Estimate</span>
+                  <span className="text-slate-400 font-normal">
+                    {gstNetReference.unfiled.salesCount} sale / {gstNetReference.unfiled.purchaseCount} purchase
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
+                  <span>Sales Output GST (Collected on Sale):</span>
+                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                    {formatINR(gstNetReference.unfiled.outputGst)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
+                  <span>Less: Purchase Input GST Credit:</span>
+                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                    {formatINR(gstNetReference.unfiled.inputGst)}
+                  </span>
+                </div>
+                {gstNetReference.unfiled.salesProfit !== null && (
+                  <div className="flex justify-between gap-2 text-[11px] text-slate-400">
+                    <span>Profit Margin on Unfiled Tax Sales:</span>
+                    <span className="tabular-nums whitespace-nowrap">
+                      {formatINR(gstNetReference.unfiled.salesProfit)}
+                    </span>
+                  </div>
+                )}
+                <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800">
+                  <span>Est. Net GST to Pay (Unfiled):</span>
+                  <span className="tabular-nums whitespace-nowrap">
+                    {formatINR(gstNetReference.unfiled.netPayable)}
+                    {gstNetReference.unfiled.itcSurplus > 0 && (
+                      <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                        (Input Credit Left: {formatINR(gstNetReference.unfiled.itcSurplus)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filed Docs Reference */}
+              <div className="min-w-0 p-3 rounded-lg bg-white/80 border border-slate-200/80 space-y-1.5">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                  <span>Filed Docs — Net GST Summary</span>
+                  <span className="text-slate-400 font-normal">
+                    {gstNetReference.filed.salesCount} sale / {gstNetReference.filed.purchaseCount} purchase
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
+                  <span>Filed Sales Output GST:</span>
+                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                    {formatINR(gstNetReference.filed.outputGst)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
+                  <span>Less: Filed Purchase Input GST Credit:</span>
+                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                    {formatINR(gstNetReference.filed.inputGst)}
+                  </span>
+                </div>
+                {gstNetReference.filed.salesProfit !== null && (
+                  <div className="flex justify-between gap-2 text-[11px] text-slate-400">
+                    <span>Profit Margin on Filed Tax Sales:</span>
+                    <span className="tabular-nums whitespace-nowrap">
+                      {formatINR(gstNetReference.filed.salesProfit)}
+                    </span>
+                  </div>
+                )}
+                <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800">
+                  <span>Net Filed GST (Output − Input):</span>
+                  <span className="tabular-nums whitespace-nowrap">
+                    {formatINR(gstNetReference.filed.netPayable)}
+                    {gstNetReference.filed.itcSurplus > 0 && (
+                      <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                        (Excess Input Credit: {formatINR(gstNetReference.filed.itcSurplus)})
+                      </span>
+                    )}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

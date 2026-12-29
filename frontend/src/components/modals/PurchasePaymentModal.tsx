@@ -487,16 +487,16 @@ export function PurchasePaymentModal() {
               />
             </div>
 
-            <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between text-xs">
+            <div className="min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">Dues + Advance:</span>
-              <span className="font-semibold text-slate-800 tabular-nums">
+              <span className="font-semibold text-slate-800 tabular-nums whitespace-nowrap">
                 {formatINR(openingPaying + invoicesPaying)} + {formatINR(advancePaying)}
               </span>
             </div>
 
-            <div className="px-3 py-2 rounded-lg bg-white border border-[#C9E2BA] flex items-center justify-between text-xs">
+            <div className="min-w-0 px-3 py-2 rounded-lg bg-white border border-[#C9E2BA] flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="text-slate-600 font-medium">Total Paying Now:</span>
-              <span className="text-sm font-bold text-[#43682F] tabular-nums">
+              <span className="text-sm font-bold text-[#43682F] tabular-nums whitespace-nowrap">
                 {formatINR(totalPaying)}
               </span>
             </div>

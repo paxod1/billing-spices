@@ -12,7 +12,7 @@ import {
   Tooltip,
   Legend,
 } from 'recharts';
-import { formatINR } from '@/lib/format';
+import { formatCompactINR, formatINR } from '@/lib/format';
 
 export interface AnalyticsChartPoint {
   monthKey: string;
@@ -32,8 +32,9 @@ export default function AnalyticsChart({ data }: { data: AnalyticsChartPoint[] }
         <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" vertical={false} />
         <XAxis dataKey="monthLabel" tick={{ fontSize: 11, fill: '#64748B' }} />
         <YAxis
+          width={64}
           tick={{ fontSize: 11, fill: '#64748B' }}
-          tickFormatter={(v) => `₹${(v / 1000).toFixed(0)}k`}
+          tickFormatter={formatCompactINR}
         />
         <Tooltip
           formatter={(v: number) => formatINR(v)}

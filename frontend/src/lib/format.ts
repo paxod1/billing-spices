@@ -5,7 +5,25 @@ export function formatINR(amount: number | string | null | undefined): string {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(Math.abs(safe));
-  return safe < 0 ? `-₹\u00A0${formatted}` : `₹\u00A0${formatted}`;
+  // Word joiner (\u2060) + NBSP (\u00A0) keeps minus, rupee sign, and digits on a single line
+  return safe < 0 ? `-\u2060₹\u00A0${formatted}` : `₹\u00A0${formatted}`;
+}
+
+export function formatCompactINR(amount: number | string | null | undefined): string {
+  const num = Number(amount ?? 0);
+  const safe = Number.isFinite(num) ? num : 0;
+  const abs = Math.abs(safe);
+  const sign = safe < 0 ? '-' : '';
+  if (abs >= 1_00_00_000) {
+    return `${sign}₹${(abs / 1_00_00_000).toFixed(abs >= 10_00_00_000 ? 1 : 2)}Cr`;
+  }
+  if (abs >= 1_00_000) {
+    return `${sign}₹${(abs / 1_00_000).toFixed(abs >= 10_00_000 ? 1 : 2)}L`;
+  }
+  if (abs >= 1_000) {
+    return `${sign}₹${(abs / 1_000).toFixed(0)}k`;
+  }
+  return `${sign}₹${Math.round(abs)}`;
 }
 
 export function formatKg(qty: number | string | null | undefined): string {

@@ -85,56 +85,58 @@ export default function TrialBalancePage() {
       </div>
 
       {/* Trial Balance Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <table className="w-full text-xs">
-          <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
-            <tr>
-              <th className="text-left px-4 py-2.5 font-semibold w-24">Code</th>
-              <th className="text-left px-3 py-2.5 font-semibold">Ledger Account</th>
-              <th className="text-left px-3 py-2.5 font-semibold">Account Type</th>
-              <th className="text-right px-3 py-2.5 font-semibold">Debit Balance (₹)</th>
-              <th className="text-right px-4 py-2.5 font-semibold">Credit Balance (₹)</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
-            {loading ? (
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[700px] text-xs">
+            <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <td colSpan={5} className="p-8 text-center text-slate-400">
-                  Calculating Trial Balance...
-                </td>
+                <th className="text-left px-4 py-2.5 font-semibold w-24 whitespace-nowrap">Code</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Ledger Account</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Account Type</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Debit Balance (₹)</th>
+                <th className="text-right px-4 py-2.5 font-semibold whitespace-nowrap">Credit Balance (₹)</th>
               </tr>
-            ) : (
-              data?.rows.map((r) => (
-                <tr key={r.id} className="hover:bg-slate-50/70">
-                  <td className="px-4 py-2.5 font-mono text-slate-500">{r.code}</td>
-                  <td className="px-3 py-2.5 font-semibold text-slate-900">{r.name}</td>
-                  <td className="px-3 py-2.5 text-slate-500">{r.type}</td>
-                  <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-900">
-                    {r.debitBalance > 0 ? formatINR(r.debitBalance) : '—'}
-                  </td>
-                  <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-900">
-                    {r.creditBalance > 0 ? formatINR(r.creditBalance) : '—'}
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {loading ? (
+                <tr>
+                  <td colSpan={5} className="p-8 text-center text-slate-400">
+                    Calculating Trial Balance...
                   </td>
                 </tr>
-              ))
+              ) : (
+                data?.rows.map((r) => (
+                  <tr key={r.id} className="hover:bg-slate-50/70">
+                    <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">{r.code}</td>
+                    <td className="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">{r.name}</td>
+                    <td className="px-3 py-2.5 text-slate-500 whitespace-nowrap">{r.type}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                      {r.debitBalance > 0 ? formatINR(r.debitBalance) : '—'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
+                      {r.creditBalance > 0 ? formatINR(r.creditBalance) : '—'}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {data && (
+              <tfoot className="bg-[#F4F9F1] border-t-2 border-[#689D4B] font-bold text-slate-900">
+                <tr>
+                  <td colSpan={3} className="px-4 py-3 text-right uppercase tracking-wide text-xs whitespace-nowrap">
+                    Grand Total
+                  </td>
+                  <td className="px-3 py-3 text-right tabular-nums text-sm whitespace-nowrap">
+                    {formatINR(data.totalDebit)}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-sm whitespace-nowrap">
+                    {formatINR(data.totalCredit)}
+                  </td>
+                </tr>
+              </tfoot>
             )}
-          </tbody>
-          {data && (
-            <tfoot className="bg-[#F4F9F1] border-t-2 border-[#689D4B] font-bold text-slate-900">
-              <tr>
-                <td colSpan={3} className="px-4 py-3 text-right uppercase tracking-wide text-xs">
-                  Grand Total
-                </td>
-                <td className="px-3 py-3 text-right tabular-nums text-sm">
-                  {formatINR(data.totalDebit)}
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums text-sm">
-                  {formatINR(data.totalCredit)}
-                </td>
-              </tr>
-            </tfoot>
-          )}
-        </table>
+          </table>
+        </div>
       </div>
     </div>
   );

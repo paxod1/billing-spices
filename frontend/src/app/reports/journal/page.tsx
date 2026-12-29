@@ -158,9 +158,9 @@ export default function JournalEntriesPage() {
       </div>
 
       {/* Journal Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[780px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
                 <th className="text-left px-4 py-2.5 font-semibold">Date</th>
@@ -216,10 +216,10 @@ export default function JournalEntriesPage() {
                             <span className="text-[11px] text-slate-400 ml-2">— {line.narration}</span>
                           )}
                         </td>
-                        <td className="px-3 py-1.5 text-right tabular-nums font-medium text-slate-900">
+                        <td className="px-3 py-1.5 text-right tabular-nums font-medium text-slate-900 whitespace-nowrap">
                           {line.debit > 0 ? formatINR(line.debit) : ''}
                         </td>
-                        <td className="px-4 py-1.5 text-right tabular-nums font-medium text-slate-700">
+                        <td className="px-4 py-1.5 text-right tabular-nums font-medium text-slate-700 whitespace-nowrap">
                           {line.credit > 0 ? formatINR(line.credit) : ''}
                         </td>
                       </tr>

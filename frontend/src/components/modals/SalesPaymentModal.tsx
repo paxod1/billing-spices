@@ -379,8 +379,8 @@ export function SalesPaymentModal() {
 
           {/* Total Pending / Paid / Balance Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-            <div className="bg-white p-3 rounded-lg border border-rose-200">
-              <div className="text-slate-500 text-[11px]">
+            <div className="min-w-0 bg-white p-3 rounded-lg border border-rose-200 overflow-hidden">
+              <div className="text-slate-500 text-[11px] truncate">
                 Total Pending (
                 {[
                   openingDue > 0.005 ? 'Opening Due' : '',
@@ -392,31 +392,31 @@ export function SalesPaymentModal() {
                   .join(' + ') || '0 invoices'}
                 )
               </div>
-              <div className="text-base font-bold text-rose-700 mt-0.5 tabular-nums">
+              <div className="text-sm sm:text-base font-bold text-rose-700 mt-0.5 tabular-nums whitespace-nowrap overflow-x-auto">
                 {formatINR(totalPending)}
               </div>
             </div>
 
-            <div className="bg-white p-3 rounded-lg border border-[#C9E2BA]">
-              <div className="text-slate-500 text-[11px]">Paid / Receiving Now</div>
-              <div className="text-base font-bold text-[#43682F] mt-0.5 tabular-nums">
+            <div className="min-w-0 bg-white p-3 rounded-lg border border-[#C9E2BA] overflow-hidden">
+              <div className="text-slate-500 text-[11px] truncate">Paid / Receiving Now</div>
+              <div className="text-sm sm:text-base font-bold text-[#43682F] mt-0.5 tabular-nums whitespace-nowrap overflow-x-auto">
                 {formatINR(typedAmount)}
               </div>
             </div>
 
             {allocationPreview.advanceCredit > 0 ? (
-              <div className="bg-emerald-50 p-3 rounded-lg border border-emerald-300">
-                <div className="text-emerald-700 text-[11px] font-semibold">
+              <div className="min-w-0 bg-emerald-50 p-3 rounded-lg border border-emerald-300 overflow-hidden">
+                <div className="text-emerald-700 text-[11px] font-semibold truncate">
                   New Customer Advance Added
                 </div>
-                <div className="text-base font-bold text-emerald-800 mt-0.5 tabular-nums">
+                <div className="text-sm sm:text-base font-bold text-emerald-800 mt-0.5 tabular-nums whitespace-nowrap overflow-x-auto">
                   + {formatINR(allocationPreview.advanceCredit)}
                 </div>
               </div>
             ) : (
-              <div className="bg-white p-3 rounded-lg border border-slate-200">
-                <div className="text-slate-500 text-[11px]">Remaining Balance Due</div>
-                <div className="text-base font-bold text-slate-900 mt-0.5 tabular-nums">
+              <div className="min-w-0 bg-white p-3 rounded-lg border border-slate-200 overflow-hidden">
+                <div className="text-slate-500 text-[11px] truncate">Remaining Balance Due</div>
+                <div className="text-sm sm:text-base font-bold text-slate-900 mt-0.5 tabular-nums whitespace-nowrap overflow-x-auto">
                   {formatINR(allocationPreview.balanceLeft)}
                 </div>
               </div>

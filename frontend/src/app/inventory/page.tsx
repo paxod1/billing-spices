@@ -328,9 +328,9 @@ export default function InventoryPage() {
       </div>
 
       {/* Data Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[920px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
                 <th className="text-left px-4 py-2.5 font-semibold">Spice Name</th>
@@ -370,13 +370,13 @@ export default function InventoryPage() {
                       <td className="px-4 py-2.5 font-semibold text-slate-900">{p.name}</td>
                       <td className="px-3 py-2.5 text-slate-500">{p.sku || '—'}</td>
                       <td className="px-3 py-2.5 text-slate-600">{p.category}</td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-bold text-slate-900">
+                      <td className="px-3 py-2.5 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
                         {formatKg(p.stockQty)}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-700">
+                      <td className="px-3 py-2.5 text-right tabular-nums font-medium text-slate-700 whitespace-nowrap">
                         {formatINR(avgRate)}
                       </td>
-                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#43682F]">
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#43682F] whitespace-nowrap">
                         {formatINR(val)}
                       </td>
                       <td className="px-3 py-2.5">

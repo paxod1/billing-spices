@@ -39,6 +39,15 @@ export function StatusBadge({ status }: { status?: string | null }) {
   );
 }
 
+function getKpiValueSizeClass(value: string): string {
+  const len = value.length;
+  if (len <= 10) return 'text-xl xl:text-2xl';
+  if (len <= 13) return 'text-lg xl:text-xl';
+  if (len <= 16) return 'text-base xl:text-[17px]';
+  if (len <= 20) return 'text-sm xl:text-[15px]';
+  return 'text-xs xl:text-sm';
+}
+
 export function KpiCard({
   label,
   value,
@@ -61,13 +70,24 @@ export function KpiCard({
   };
 
   return (
-    <div className={`rounded-xl border p-4 shadow-2xs ${accentMap[tone]}`}>
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide">{label}</span>
-        {icon && <div className="text-slate-400">{icon}</div>}
+    <div className={`min-w-0 overflow-hidden rounded-xl border p-4 shadow-2xs ${accentMap[tone]}`}>
+      <div className="flex items-center justify-between gap-2 min-w-0">
+        <span className="text-xs font-semibold text-slate-500 uppercase tracking-wide truncate" title={label}>
+          {label}
+        </span>
+        {icon && <div className="text-slate-400 shrink-0">{icon}</div>}
       </div>
-      <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">{value}</div>
-      {subtext && <div className="mt-1 text-xs text-slate-500">{subtext}</div>}
+      <div
+        title={value}
+        className={`mt-2 ${getKpiValueSizeClass(value)} font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto leading-tight`}
+      >
+        {value}
+      </div>
+      {subtext && (
+        <div className="mt-1 text-xs text-slate-500 truncate" title={subtext}>
+          {subtext}
+        </div>
+      )}
     </div>
   );
 }

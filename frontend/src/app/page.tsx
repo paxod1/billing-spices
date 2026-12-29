@@ -163,7 +163,7 @@ export default function DashboardPage() {
       )}
 
       {/* Primary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3.5">
         <KpiCard
           label="Liquid Cash & Bank"
           value={formatINR(kpis?.totalCash ?? 0)}
@@ -304,16 +304,16 @@ export default function DashboardPage() {
               data.pendingReceivables.map((inv) => (
                 <div
                   key={inv.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50"
+                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50"
                 >
-                  <div>
-                    <div className="font-semibold text-slate-900">{inv.customer.name}</div>
-                    <div className="text-[11px] text-slate-500">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">{inv.customer.name}</div>
+                    <div className="text-[11px] text-slate-500 truncate">
                       {inv.invoiceNumber} • {formatDate(inv.invoiceDate)}
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="font-bold text-slate-900 tabular-nums">
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
                       {formatINR(inv.balanceDue)}
                     </div>
                     <button
@@ -351,16 +351,16 @@ export default function DashboardPage() {
               data.pendingPayables.map((inv) => (
                 <div
                   key={inv.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50"
+                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-slate-50"
                 >
-                  <div>
-                    <div className="font-semibold text-slate-900">{inv.supplier.name}</div>
-                    <div className="text-[11px] text-slate-500">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 truncate">{inv.supplier.name}</div>
+                    <div className="text-[11px] text-slate-500 truncate">
                       {inv.invoiceNumber} • {formatDate(inv.invoiceDate)}
                     </div>
                   </div>
-                  <div className="text-right">
-                    <div className="font-bold text-rose-700 tabular-nums">
+                  <div className="text-right shrink-0">
+                    <div className="font-bold text-rose-700 tabular-nums whitespace-nowrap">
                       {formatINR(inv.balanceDue)}
                     </div>
                     <button

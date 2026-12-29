@@ -141,64 +141,64 @@ export default function CashPage() {
               (Cash + Bank + Sales Due − Purchase Due − Sales Advance + Purchase Advance) + Stock Value
             </p>
           </div>
-          <div className="text-sm font-bold text-[#43682F] tabular-nums">
+          <div className="text-sm font-bold text-[#43682F] tabular-nums whitespace-nowrap">
             Total Capital: {formatINR(data?.totalCapitalAmount ?? 0)}
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 text-xs">
-          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="text-[11px] text-slate-500">Cash in Hand</div>
-            <div className="mt-0.5 font-semibold text-slate-900 tabular-nums">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-2.5 text-xs">
+          <div className="min-w-0 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div className="text-[11px] text-slate-500 truncate">Cash in Hand</div>
+            <div className="mt-0.5 font-semibold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.cashInHand ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-            <div className="text-[11px] text-slate-500">+ Bank / UPI</div>
-            <div className="mt-0.5 font-semibold text-sky-700 tabular-nums">
+          <div className="min-w-0 p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+            <div className="text-[11px] text-slate-500 truncate">+ Bank / UPI</div>
+            <div className="mt-0.5 font-semibold text-sky-700 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.bankBalance ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
-            <div className="text-[11px] text-emerald-700">+ Sales Due</div>
-            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
+          <div className="min-w-0 p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+            <div className="text-[11px] text-emerald-700 truncate">+ Sales Due</div>
+            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.salesDue ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
-            <div className="text-[11px] text-rose-700">− Purchase Due</div>
-            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
+          <div className="min-w-0 p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+            <div className="text-[11px] text-rose-700 truncate">− Purchase Due</div>
+            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.purchaseDue ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
-            <div className="text-[11px] text-rose-700">− Sales Advance</div>
-            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums">
+          <div className="min-w-0 p-2.5 rounded-lg bg-rose-50/50 border border-rose-200">
+            <div className="text-[11px] text-rose-700 truncate">− Sales Advance</div>
+            <div className="mt-0.5 font-semibold text-rose-800 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.salesAdvance ?? 0)}
             </div>
           </div>
-          <div className="p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
-            <div className="text-[11px] text-emerald-700">+ Purchase Advance</div>
-            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums">
+          <div className="min-w-0 p-2.5 rounded-lg bg-emerald-50/50 border border-emerald-200">
+            <div className="text-[11px] text-emerald-700 truncate">+ Purchase Advance</div>
+            <div className="mt-0.5 font-semibold text-emerald-800 tabular-nums whitespace-nowrap overflow-x-auto">
               {formatINR(data?.purchaseAdvance ?? 0)}
             </div>
           </div>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs pt-1">
-          <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5 text-xs pt-1">
+          <div className="min-w-0 p-3 rounded-lg bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-slate-600">Money We Have Total (Cash &amp; Dues)</span>
-            <span className="font-bold text-slate-900 tabular-nums">
+            <span className="font-bold text-slate-900 tabular-nums whitespace-nowrap">
               {formatINR(data?.netCashAndDues ?? 0)}
             </span>
           </div>
-          <div className="p-3 rounded-lg bg-amber-50/50 border border-amber-200 flex items-center justify-between">
+          <div className="min-w-0 p-3 rounded-lg bg-amber-50/50 border border-amber-200 flex flex-wrap items-center justify-between gap-2">
             <span className="font-medium text-amber-800">+ Stock Value</span>
-            <span className="font-bold text-amber-900 tabular-nums">
+            <span className="font-bold text-amber-900 tabular-nums whitespace-nowrap">
               {formatINR(data?.stockValue ?? 0)}
             </span>
           </div>
-          <div className="p-3 rounded-lg bg-[#F4F9F1] border border-[#C9E2BA] flex items-center justify-between">
+          <div className="min-w-0 p-3 rounded-lg bg-[#F4F9F1] border border-[#C9E2BA] flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-[#43682F]">= Total Capital Amount</span>
-            <span className="text-sm font-bold text-[#43682F] tabular-nums">
+            <span className="text-sm font-bold text-[#43682F] tabular-nums whitespace-nowrap">
               {formatINR(data?.totalCapitalAmount ?? 0)}
             </span>
           </div>
@@ -246,8 +246,8 @@ export default function CashPage() {
       </div>
 
       {/* Real-Time Cash Ledger Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
           <table className="w-full text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>

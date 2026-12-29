@@ -982,10 +982,10 @@ export function SalesInvoiceModal() {
             />
           </div>
 
-          <div className="px-3 py-2 rounded-lg bg-white border border-slate-200 flex items-center justify-between">
+          <div className="min-w-0 px-3 py-2 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs text-slate-600">Balance Due:</span>
             <span
-              className={`text-sm font-bold tabular-nums ${
+              className={`text-sm font-bold tabular-nums whitespace-nowrap ${
                 balanceAfterCollect > 0 ? 'text-amber-700' : 'text-[#43682F]'
               }`}
             >
@@ -1038,9 +1038,9 @@ export function SalesInvoiceModal() {
               <span className="tabular-nums">{formatINR(0)}</span>
             </div>
           )}
-          <div className="pt-2 border-t border-slate-200 flex justify-between text-sm font-bold text-slate-900">
+          <div className="pt-2 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-900">
             <span>Invoice Total</span>
-            <span className="text-[#43682F] tabular-nums">{formatINR(totals.grandTotal)}</span>
+            <span className="text-[#43682F] tabular-nums whitespace-nowrap">{formatINR(totals.grandTotal)}</span>
           </div>
           {advanceApplied > 0 && (
             <>

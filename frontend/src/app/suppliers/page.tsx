@@ -169,9 +169,9 @@ export default function SuppliersPage() {
       </div>
 
       {/* Suppliers Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[820px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
                 <th className="text-left px-4 py-2.5 font-semibold">Supplier Name</th>
@@ -209,16 +209,16 @@ export default function SuppliersPage() {
                     <td className="px-3 py-2.5 text-slate-600 max-w-xs truncate">
                       {s.address || '—'}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-600">
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-600 whitespace-nowrap">
                       {s.invoiceCount}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-medium">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-medium whitespace-nowrap">
                       {formatINR(s.totalPurchased)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700 whitespace-nowrap">
                       {formatINR(s.totalPaid)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-rose-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-bold text-rose-700 whitespace-nowrap">
                       {formatINR(s.balanceDue)}
                     </td>
                     <td

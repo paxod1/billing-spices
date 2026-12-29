@@ -1,4 +1,27 @@
-import { prisma } from '../lib/prisma';
+Work on the `billing-spices-main` project in the workspace.
+
+### STRICT GIT RULE (NO AUTO-PUSH / NO AUTO-COMMIT)
+- Do NOT run `git push`, `git commit`, or any Git remote/branch mutation commands.
+- Leave all edits as local working-tree changes so I can review, test, and push manually.
+- At the end, output a clear **Created & Modified Changes Summary** (exact file paths, what changed in each file, backend/frontend math fixes, and any manual verification steps).
+
+### 1. Growth Chart Fix (Single-Line Primary Growth + Accurate Data)
+In `frontend/src/components/charts/DashboardChart.tsx`, `frontend/src/components/charts/AnalyticsChart.tsx`, and `frontend/src/app/page.tsx` (backed by `backend/src/services/reportService.ts` and `backend/src/routes/reportRoutes.ts`):
+- Replace the cluttered multi-line overlap in **Company Growth & Drawings Trend Line** with a **single primary growth line** by default (e.g., `Sales Revenue` or `Net Profit`), plus a compact series toggle (`Revenue`, `Net Profit`, `Operating Exp.`, `Owner Drawings`) so one line clearly communicates company growth at a glance.
+- Keep `Operating Exp.` and `Owner Drawings` as optional toggleable/dashed overlay series (or in the tooltip/breakdown) rather than flat overlapping lines along `₹0`.
+- Fix month bucketing and negative-value scaling so months with zero activity don't distort curves, and tooltips display exact INR formatting (`format.ts`), month label, and `Filed + Unfiled` context where applicable.
+
+### 2. Dashboard UI Redesign & Data Accuracy
+Redesign `frontend/src/app/page.tsx` (and coordinate with `AppShell.tsx`, `globals.css`, and `GstFilingControl.tsx` where needed):
+- Use a crisp, high-readability spice-trading executive layout: clean white surfaces (`#ffffff`) with restrained botanical green accents (`#689D4B` / `#556B2F`), clear KPI hierarchy, and scannable spacing.
+- Ensure every dashboard KPI, stock summary, profit/loss figure, and GST callout pulls from a single consistent source of truth (`reportService.ts` / `salesService.ts` / `purchaseService.ts` / `inventoryService.ts` / `cashService.ts`):
+  - Separate **Sales Output GST**, **Purchase Input GST Credit**, **Net GST Payable / Excess ITC Carry-Forward**, and **Stock Valuation** so users never confuse GST credit with cash owed or profit.
+  - Keep `Filed Only` vs `Filed + Unfiled` consistency aligned with `GstFilingControl.tsx`.
+
+### 3. Final Output Required
+- Exact list of **created and modified files**
+- Brief explanation of the **data/calculation fixes**
+- Exact local build/typecheck commands to run before my manual `git add` / `git commit` / `git push`import { prisma } from '../lib/prisma';
 import { ACCOUNT_CODES, round2 } from '../utils/accounting';
 
 export async function getJournalEntries(

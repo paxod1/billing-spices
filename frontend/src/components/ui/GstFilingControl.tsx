@@ -467,7 +467,7 @@ export function GstFiledSummaryPanel({
   }) => Promise<void>;
 }) {
   const [expanded, setExpanded] = useState(false);
-  const [viewMode, setViewMode] = useState<'FILED_ONLY' | 'COMBINED'>('COMBINED');
+  const [viewMode, setViewMode] = useState<'FILED_ONLY' | 'COMBINED'>('FILED_ONLY');
   const [bulkOpen, setBulkOpen] = useState(false);
   const [counterpartInvoices, setCounterpartInvoices] = useState<GstInvoiceLike[]>([]);
 

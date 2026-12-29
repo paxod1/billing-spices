@@ -21,17 +21,6 @@ import {
   getMonthlyProfitVsWithdrawal,
   refundOwnerDrawing,
 } from '../services/expenseDrawingService';
-import {
-  getSuperAdminCashSummaryAndLedger,
-  getSuperAdminExpenses,
-  getSuperAdminMonthlyProfitVsWithdrawal,
-  getSuperAdminPurchaseById,
-  getSuperAdminPurchases,
-  getSuperAdminSaleById,
-  getSuperAdminSales,
-  getSuperAdminScopedDataset,
-  resolveEntityForSuperAdmin,
-} from '../services/superAdminViewService';
 
 const router = Router();
 
@@ -39,18 +28,12 @@ function getUserId(req: unknown): number {
   return (req as AuthenticatedRequest).user!.userId;
 }
 
-function isSuperAdmin(req: unknown): boolean {
-  return (req as AuthenticatedRequest).user!.role === 'SUPER_ADMIN';
-}
-
 // Cash & Capital Management
 router.get('/cash', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const accountCode = typeof req.query.accountCode === 'string' ? req.query.accountCode : undefined;
-    const data = isSuperAdmin(req)
-      ? await getSuperAdminCashSummaryAndLedger(userId, accountCode)
-      : await getCashSummaryAndLedger(userId, accountCode);
+    const data = await getCashSummaryAndLedger(userId, accountCode);
     res.json(data);
   } catch (err) {
     next(err);
@@ -87,11 +70,6 @@ router.get('/purchases', async (req, res, next) => {
     const userId = getUserId(req);
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const supplierId = req.query.supplierId ? Number(req.query.supplierId) : undefined;
-    if (isSuperAdmin(req)) {
-      const invoices = await getSuperAdminPurchases(userId, { status, supplierId });
-      res.json(invoices);
-      return;
-    }
     const invoices = await prisma.purchaseInvoice.findMany({
       where: {
         userId,
@@ -115,11 +93,6 @@ router.get('/purchases', async (req, res, next) => {
 router.get('/purchases/payments/list', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    if (isSuperAdmin(req)) {
-      const ds = await getSuperAdminScopedDataset(userId);
-      res.json(ds.purchasePayments);
-      return;
-    }
     const payments = await prisma.purchasePayment.findMany({
       where: { userId },
       include: {
@@ -139,15 +112,6 @@ router.get('/purchases/:id', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    if (isSuperAdmin(req)) {
-      const invoice = await getSuperAdminPurchaseById(userId, id);
-      if (!invoice) {
-        res.status(404).json({ error: 'Purchase invoice not found' });
-        return;
-      }
-      res.json(invoice);
-      return;
-    }
     const invoice = await prisma.purchaseInvoice.findFirst({
       where: { id, userId },
       include: {
@@ -195,21 +159,8 @@ router.post('/purchases', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const parsed = purchaseInvoiceBodySchema.parse(req.body);
-    let supplierId = parsed.supplierId;
-    let items = parsed.items;
-    if (isSuperAdmin(req)) {
-      supplierId = await resolveEntityForSuperAdmin(userId, 'supplier', supplierId);
-      items = await Promise.all(
-        items.map(async (it) => ({
-          ...it,
-          productId: await resolveEntityForSuperAdmin(userId, 'product', it.productId),
-        }))
-      );
-    }
     const invoice = await createPurchaseInvoice(userId, {
       ...parsed,
-      supplierId,
-      items,
       invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
     });
     res.status(201).json(invoice);
@@ -273,12 +224,8 @@ router.post('/purchases/payments', async (req, res, next) => {
         { message: 'Enter an invoice payment amount, opening balance payment, or Supplier Advance amount.' }
       );
     const parsed = schema.parse(req.body);
-    const supplierId = isSuperAdmin(req)
-      ? await resolveEntityForSuperAdmin(userId, 'supplier', parsed.supplierId)
-      : parsed.supplierId;
     const payments = await recordPurchasePayment(userId, {
       ...parsed,
-      supplierId,
       paymentDate: parsed.paymentDate ? new Date(parsed.paymentDate) : new Date(),
     });
     res.status(201).json(payments);
@@ -293,11 +240,6 @@ router.get('/sales', async (req, res, next) => {
     const userId = getUserId(req);
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
     const customerId = req.query.customerId ? Number(req.query.customerId) : undefined;
-    if (isSuperAdmin(req)) {
-      const invoices = await getSuperAdminSales(userId, { status, customerId });
-      res.json(invoices);
-      return;
-    }
     const invoices = await prisma.salesInvoice.findMany({
       where: {
         userId,
@@ -320,11 +262,6 @@ router.get('/sales', async (req, res, next) => {
 router.get('/sales/payments/list', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    if (isSuperAdmin(req)) {
-      const ds = await getSuperAdminScopedDataset(userId);
-      res.json(ds.salesPayments);
-      return;
-    }
     const payments = await prisma.salesPayment.findMany({
       where: { userId },
       include: {
@@ -344,15 +281,6 @@ router.get('/sales/:id', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    if (isSuperAdmin(req)) {
-      const invoice = await getSuperAdminSaleById(userId, id);
-      if (!invoice) {
-        res.status(404).json({ error: 'Sales invoice not found' });
-        return;
-      }
-      res.json(invoice);
-      return;
-    }
     const invoice = await prisma.salesInvoice.findFirst({
       where: { id, userId },
       include: {
@@ -406,21 +334,8 @@ router.post('/sales', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const parsed = salesInvoiceBodySchema.parse(req.body);
-    let customerId = parsed.customerId;
-    let items = parsed.items;
-    if (isSuperAdmin(req)) {
-      customerId = await resolveEntityForSuperAdmin(userId, 'customer', customerId);
-      items = await Promise.all(
-        items.map(async (it) => ({
-          ...it,
-          productId: await resolveEntityForSuperAdmin(userId, 'product', it.productId),
-        }))
-      );
-    }
     const invoice = await createSalesInvoice(userId, {
       ...parsed,
-      customerId,
-      items,
       invoiceDate: parsed.invoiceDate ? new Date(parsed.invoiceDate) : new Date(),
     });
     res.status(201).json(invoice);
@@ -471,13 +386,8 @@ router.post('/sales/payments', async (req, res, next) => {
         message: 'Please select a customer or sales invoice.',
       });
     const parsed = schema.parse(req.body);
-    const customerId =
-      parsed.customerId && isSuperAdmin(req)
-        ? await resolveEntityForSuperAdmin(userId, 'customer', parsed.customerId)
-        : parsed.customerId;
     const receipt = await recordSalesPayment(userId, {
       ...parsed,
-      customerId,
       paymentDate: parsed.paymentDate ? new Date(parsed.paymentDate) : new Date(),
     });
     res.status(201).json(receipt);
@@ -490,11 +400,6 @@ router.post('/sales/payments', async (req, res, next) => {
 router.get('/expenses', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    if (isSuperAdmin(req)) {
-      const expenses = await getSuperAdminExpenses(userId);
-      res.json(expenses);
-      return;
-    }
     const expenses = await prisma.expense.findMany({
       where: { userId },
       include: { account: true },
@@ -590,9 +495,7 @@ router.get('/drawings/analytics', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const year = req.query.year ? Number(req.query.year) : undefined;
-    const data = isSuperAdmin(req)
-      ? await getSuperAdminMonthlyProfitVsWithdrawal(userId, year)
-      : await getMonthlyProfitVsWithdrawal(userId, year);
+    const data = await getMonthlyProfitVsWithdrawal(userId, year);
     res.json(data);
   } catch (err) {
     next(err);

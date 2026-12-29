@@ -17,23 +17,11 @@ import {
   getProductStockDetail,
   sortProductStock,
 } from '../services/inventoryService';
-import {
-  getSuperAdminCustomer360,
-  getSuperAdminCustomersSummary,
-  getSuperAdminProductsWithValuation,
-  getSuperAdminProductStockDetail,
-  getSuperAdminSupplier360,
-  getSuperAdminSuppliersSummary,
-} from '../services/superAdminViewService';
 
 const router = Router();
 
 function getUserId(req: unknown): number {
   return (req as AuthenticatedRequest).user!.userId;
-}
-
-function isSuperAdmin(req: unknown): boolean {
-  return (req as AuthenticatedRequest).user!.role === 'SUPER_ADMIN';
 }
 
 // Company Settings
@@ -78,9 +66,7 @@ router.put('/settings', async (req, res, next) => {
 router.get('/products', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const products = isSuperAdmin(req)
-      ? await getSuperAdminProductsWithValuation(userId)
-      : await getProductsWithFifoValuation(userId);
+    const products = await getProductsWithFifoValuation(userId);
     res.json(products);
   } catch (err) {
     next(err);
@@ -91,9 +77,7 @@ router.get('/products/:id/stock-detail', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    const detail = isSuperAdmin(req)
-      ? await getSuperAdminProductStockDetail(userId, id)
-      : await getProductStockDetail(userId, id);
+    const detail = await getProductStockDetail(userId, id);
     if (!detail) {
       res.status(404).json({ error: 'Product not found' });
       return;
@@ -111,30 +95,6 @@ router.get('/products/:id/available-lots', async (req, res, next) => {
     const excludeSalesInvoiceId = req.query.excludeSalesInvoiceId
       ? Number(req.query.excludeSalesInvoiceId)
       : undefined;
-    if (isSuperAdmin(req)) {
-      const detail = await getSuperAdminProductStockDetail(userId, id);
-      if (!detail) {
-        res.status(404).json({ error: 'Product not found' });
-        return;
-      }
-      res.json({
-        product: detail.product,
-        valuation: detail.valuation,
-        lots: detail.activeStockLots.map((l) => ({
-          purchaseItemId: l.purchaseItemId,
-          purchaseInvoiceId: l.purchaseInvoiceId,
-          invoiceNumber: l.invoiceNumber,
-          supplierBillNo: l.supplierBillNo,
-          invoiceDate: l.invoiceDate,
-          supplierName: l.supplierName,
-          purchasedQtyKg: l.purchasedQtyKg,
-          remainingQtyKg: l.qtyInStockKg,
-          ratePerKg: l.ratePerKg,
-          remainingValue: l.lotValueInStock,
-        })),
-      });
-      return;
-    }
     const data = await getAvailableLotsForProduct(userId, id, excludeSalesInvoiceId);
     if (!data) {
       res.status(404).json({ error: 'Product not found' });
@@ -273,9 +233,7 @@ router.put('/products/:id', async (req, res, next) => {
 router.get('/suppliers', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const suppliers = isSuperAdmin(req)
-      ? await getSuperAdminSuppliersSummary(userId)
-      : await getSuppliersWithSummary(userId);
+    const suppliers = await getSuppliersWithSummary(userId);
     res.json(suppliers);
   } catch (err) {
     next(err);
@@ -327,9 +285,7 @@ router.get('/suppliers/:id/ledger', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    const data = isSuperAdmin(req)
-      ? await getSuperAdminSupplier360(userId, id)
-      : await getSupplier360(userId, id);
+    const data = await getSupplier360(userId, id);
     if (!data) {
       res.status(404).json({ error: 'Supplier not found' });
       return;
@@ -344,9 +300,7 @@ router.get('/suppliers/:id/ledger', async (req, res, next) => {
 router.get('/customers', async (req, res, next) => {
   try {
     const userId = getUserId(req);
-    const customers = isSuperAdmin(req)
-      ? await getSuperAdminCustomersSummary(userId)
-      : await getCustomersWithSummary(userId);
+    const customers = await getCustomersWithSummary(userId);
     res.json(customers);
   } catch (err) {
     next(err);
@@ -400,9 +354,7 @@ router.get('/customers/:id/ledger', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
-    const data = isSuperAdmin(req)
-      ? await getSuperAdminCustomer360(userId, id)
-      : await getCustomer360(userId, id);
+    const data = await getCustomer360(userId, id);
     if (!data) {
       res.status(404).json({ error: 'Customer not found' });
       return;

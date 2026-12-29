@@ -34,7 +34,6 @@ interface PurchaseInvoice {
   paidAmount: number;
   balanceDue: number;
   status: string;
-  isAdminMirror?: boolean;
   createdAt: string;
   notes?: string | null;
   supplier: {
@@ -282,22 +281,7 @@ export default function PurchasesPage() {
                     onClick={() => setSelected(inv)}
                     className="hover:bg-slate-50/80 cursor-pointer"
                   >
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">
-                      <div className="flex items-center gap-1.5">
-                        <span>{inv.invoiceNumber}</span>
-                        {inv.isAdminMirror && (
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-semibold border ${
-                              inv.withTax
-                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                                : 'bg-amber-50 text-amber-800 border-amber-200'
-                            }`}
-                          >
-                            {inv.withTax ? 'Tax' : 'No-Tax Top 5'}
-                          </span>
-                        )}
-                      </div>
-                    </td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{inv.invoiceNumber}</td>
                     <td className="px-3 py-2.5 text-slate-600">{formatDate(inv.invoiceDate)}</td>
                     <td className="px-3 py-2.5 font-medium text-slate-800">{inv.supplier.name}</td>
                     <td className="px-3 py-2.5 text-slate-500">{inv.supplierBillNo || '—'}</td>
@@ -317,7 +301,7 @@ export default function PurchasesPage() {
                       className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {inv.balanceDue > 0.005 && !inv.isAdminMirror && (
+                      {inv.balanceDue > 0.005 && (
                         <button
                           type="button"
                           onClick={() =>
@@ -331,7 +315,7 @@ export default function PurchasesPage() {
                           Pay
                         </button>
                       )}
-                      {isWithin24Hours(inv.createdAt) && !inv.isAdminMirror && (
+                      {isWithin24Hours(inv.createdAt) && (
                         <button
                           type="button"
                           onClick={() => openModal('EDIT_PURCHASE', { purchaseInvoiceId: inv.id })}
@@ -341,19 +325,17 @@ export default function PurchasesPage() {
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
                       )}
-                      {!inv.isAdminMirror && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setDeleteError(null);
-                            setDeleteTarget(inv);
-                          }}
-                          className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
-                          title="Delete & Reverse Invoice"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError(null);
+                          setDeleteTarget(inv);
+                        }}
+                        className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
+                        title="Delete & Reverse Invoice"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => setPrintInvoice(toPrintable(inv))}

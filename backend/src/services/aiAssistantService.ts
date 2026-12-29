@@ -4,6 +4,17 @@ import { getMonthlyProfitVsWithdrawal } from './expenseDrawingService';
 import { getProductsWithFifoValuation } from './inventoryService';
 import { getCustomersWithSummary, getSuppliersWithSummary } from './partyService';
 import { getJournalEntries, getProfitAndLoss, getTrialBalance } from './reportService';
+import {
+  getSuperAdminCashSummaryAndLedger,
+  getSuperAdminCustomersSummary,
+  getSuperAdminJournalEntries,
+  getSuperAdminMonthlyProfitVsWithdrawal,
+  getSuperAdminProductsWithValuation,
+  getSuperAdminProfitAndLoss,
+  getSuperAdminScopedDataset,
+  getSuperAdminSuppliersSummary,
+  getSuperAdminTrialBalance,
+} from './superAdminViewService';
 import { round2 } from '../utils/accounting';
 
 export type AssistantLanguage = 'en' | 'ml';
@@ -309,7 +320,32 @@ function defaultSuggestions(lang: AssistantLanguage): string[] {
   ];
 }
 
-export async function getAvailableAssistantMonths(userId: number) {
+export async function getAvailableAssistantMonths(userId: number, role: string = 'ADMIN') {
+  const isSuper = role === 'SUPER_ADMIN';
+
+  if (isSuper) {
+    const [ds, expenses, drawings, jData] = await Promise.all([
+      getSuperAdminScopedDataset(userId),
+      prisma.expense.findMany({ where: { userId }, select: { date: true } }),
+      prisma.ownerDrawing.findMany({ where: { userId }, select: { date: true } }),
+      getSuperAdminJournalEntries(userId),
+    ]);
+
+    const set = new Set<string>();
+    ds.salesInvoices.forEach((r) => set.add(toMonthKey(r.invoiceDate)));
+    ds.purchaseInvoices.forEach((r) => set.add(toMonthKey(r.invoiceDate)));
+    expenses.forEach((r) => set.add(toMonthKey(r.date)));
+    drawings.forEach((r) => set.add(toMonthKey(r.date)));
+    jData.entries.forEach((r) => set.add(toMonthKey(r.date)));
+
+    return Array.from(set)
+      .sort((a, b) => b.localeCompare(a))
+      .map((key) => ({
+        value: key,
+        label: formatMonthKey(key),
+      }));
+  }
+
   const [sales, purchases, expenses, drawings, journals] = await Promise.all([
     prisma.salesInvoice.findMany({ where: { userId }, select: { invoiceDate: true } }),
     prisma.purchaseInvoice.findMany({ where: { userId }, select: { invoiceDate: true } }),
@@ -337,19 +373,22 @@ export async function processAiChatQuery(
   userId: number,
   rawQuery: string,
   preferredLanguage: PreferredLanguage = 'auto',
-  selectedMonth?: string
+  selectedMonth?: string,
+  role: string = 'ADMIN'
 ): Promise<AssistantReply> {
   const query = rawQuery.trim();
   const lang = detectLanguage(query, preferredLanguage);
   const q = query.toLowerCase();
   const period = parseDatePeriod(query, selectedMonth);
+  const isSuper = role === 'SUPER_ADMIN';
 
-  const [companySetting, customers, suppliers, partners, productsValuation] = await Promise.all([
+  const [companySetting, customers, suppliers, partners, productsValuation, superDataset] = await Promise.all([
     prisma.companySetting.findFirst({ where: { userId } }),
-    getCustomersWithSummary(userId),
-    getSuppliersWithSummary(userId),
+    isSuper ? getSuperAdminCustomersSummary(userId) : getCustomersWithSummary(userId),
+    isSuper ? getSuperAdminSuppliersSummary(userId) : getSuppliersWithSummary(userId),
     prisma.partner.findMany({ where: { userId }, orderBy: { name: 'asc' } }),
-    getProductsWithFifoValuation(userId),
+    isSuper ? getSuperAdminProductsWithValuation(userId) : getProductsWithFifoValuation(userId),
+    isSuper ? getSuperAdminScopedDataset(userId) : Promise.resolve(null),
   ]);
 
   const brandName = companySetting?.companyName || 'Isra Spices';
@@ -469,17 +508,21 @@ export async function processAiChatQuery(
   if (wantsMonthlyAll) {
     matchedIntents.push('ALL_MENUS_MONTHLY');
     const [cash, analytics, pnl, allPurchases, allSales] = await Promise.all([
-      getCashSummaryAndLedger(userId),
-      getMonthlyProfitVsWithdrawal(userId),
-      getProfitAndLoss(userId, period.startStr, period.endStr),
-      prisma.purchaseInvoice.findMany({
-        where: { userId, isInternalSort: false },
-        include: { items: true },
-      }),
-      prisma.salesInvoice.findMany({
-        where: { userId },
-        include: { items: true },
-      }),
+      isSuper ? getSuperAdminCashSummaryAndLedger(userId) : getCashSummaryAndLedger(userId),
+      isSuper ? getSuperAdminMonthlyProfitVsWithdrawal(userId) : getMonthlyProfitVsWithdrawal(userId),
+      isSuper ? getSuperAdminProfitAndLoss(userId, period.startStr, period.endStr) : getProfitAndLoss(userId, period.startStr, period.endStr),
+      superDataset
+        ? Promise.resolve(superDataset.purchaseInvoices)
+        : prisma.purchaseInvoice.findMany({
+            where: { userId, isInternalSort: false },
+            include: { items: true },
+          }),
+      superDataset
+        ? Promise.resolve(superDataset.salesInvoices)
+        : prisma.salesInvoice.findMany({
+            where: { userId },
+            include: { items: true },
+          }),
     ]);
 
     const scopedSales = allSales.filter((s) => inDateRange(s.invoiceDate, period));
@@ -572,52 +615,75 @@ export async function processAiChatQuery(
   // 2. CUSTOMER & SUPPLIER FUNDS + PENDING PAYMENTS
   if (wantsFundsOrPending) {
     matchedIntents.push('PENDING_FUNDS');
-    const [pendingSalesInvs, pendingPurchaseInvs, periodSalesPays, periodPurchasePays] = await Promise.all([
-      prisma.salesInvoice.findMany({
-        where: {
-          userId,
-          balanceDue: { gt: 0.005 },
-          ...(matchedCustomer ? { customerId: matchedCustomer.id } : {}),
-        },
-        include: { customer: true },
-        orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
-      }),
-      prisma.purchaseInvoice.findMany({
-        where: {
-          userId,
-          balanceDue: { gt: 0.005 },
-          ...(matchedSupplier ? { supplierId: matchedSupplier.id } : {}),
-        },
-        include: { supplier: true },
-        orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
-      }),
-      prisma.salesPayment.findMany({
-        where: {
-          userId,
-          ...(period.startDate || period.endDate
-            ? {
-                paymentDate: {
-                  ...(period.startDate ? { gte: period.startDate } : {}),
-                  ...(period.endDate ? { lte: period.endDate } : {}),
-                },
-              }
-            : {}),
-        },
-      }),
-      prisma.purchasePayment.findMany({
-        where: {
-          userId,
-          ...(period.startDate || period.endDate
-            ? {
-                paymentDate: {
-                  ...(period.startDate ? { gte: period.startDate } : {}),
-                  ...(period.endDate ? { lte: period.endDate } : {}),
-                },
-              }
-            : {}),
-        },
-      }),
-    ]);
+    const [pendingSalesInvs, pendingPurchaseInvs, periodSalesPays, periodPurchasePays] = superDataset
+      ? [
+          superDataset.salesInvoices
+            .filter(
+              (inv) =>
+                inv.balanceDue > 0.005 &&
+                (!matchedCustomer ||
+                  inv.customerId === matchedCustomer.id ||
+                  inv.customer.name.trim().toLowerCase() === matchedCustomer.name.trim().toLowerCase())
+            )
+            .sort((a, b) => new Date(a.invoiceDate).getTime() - new Date(b.invoiceDate).getTime() || a.id - b.id),
+          superDataset.purchaseInvoices
+            .filter(
+              (inv) =>
+                inv.balanceDue > 0.005 &&
+                (!matchedSupplier ||
+                  inv.supplierId === matchedSupplier.id ||
+                  (inv.supplier?.name || '').trim().toLowerCase() === matchedSupplier.name.trim().toLowerCase())
+            )
+            .sort((a, b) => new Date(a.invoiceDate).getTime() - new Date(b.invoiceDate).getTime() || a.id - b.id),
+          superDataset.salesPayments.filter((p) => inDateRange(p.paymentDate, period)),
+          superDataset.purchasePayments.filter((p) => inDateRange(p.paymentDate, period)),
+        ]
+      : await Promise.all([
+          prisma.salesInvoice.findMany({
+            where: {
+              userId,
+              balanceDue: { gt: 0.005 },
+              ...(matchedCustomer ? { customerId: matchedCustomer.id } : {}),
+            },
+            include: { customer: true },
+            orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
+          }),
+          prisma.purchaseInvoice.findMany({
+            where: {
+              userId,
+              balanceDue: { gt: 0.005 },
+              ...(matchedSupplier ? { supplierId: matchedSupplier.id } : {}),
+            },
+            include: { supplier: true },
+            orderBy: [{ invoiceDate: 'asc' }, { id: 'asc' }],
+          }),
+          prisma.salesPayment.findMany({
+            where: {
+              userId,
+              ...(period.startDate || period.endDate
+                ? {
+                    paymentDate: {
+                      ...(period.startDate ? { gte: period.startDate } : {}),
+                      ...(period.endDate ? { lte: period.endDate } : {}),
+                    },
+                  }
+                : {}),
+            },
+          }),
+          prisma.purchasePayment.findMany({
+            where: {
+              userId,
+              ...(period.startDate || period.endDate
+                ? {
+                    paymentDate: {
+                      ...(period.startDate ? { gte: period.startDate } : {}),
+                      ...(period.endDate ? { lte: period.endDate } : {}),
+                    },
+                  }
+                : {}),
+            },
+          }),
+        ]);
 
     const onlySupplier =
       Boolean(matchedSupplier) ||
@@ -894,21 +960,34 @@ export async function processAiChatQuery(
   // 4. TOTAL SALES WITH DATE, QTY, CUSTOMER & MONTHLY BREAKDOWN
   if (wantsSales) {
     matchedIntents.push('TOTAL_SALES');
-    const allSales = await prisma.salesInvoice.findMany({
-      where: {
-        userId,
-        ...(matchedCustomer ? { customerId: matchedCustomer.id } : {}),
-      },
-      include: {
-        customer: true,
-        items: { include: { product: true } },
-      },
-      orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
-    });
+    const allSales = superDataset
+      ? superDataset.salesInvoices.filter(
+          (inv) =>
+            !matchedCustomer ||
+            inv.customerId === matchedCustomer.id ||
+            inv.customer.name.trim().toLowerCase() === matchedCustomer.name.trim().toLowerCase()
+        )
+      : await prisma.salesInvoice.findMany({
+          where: {
+            userId,
+            ...(matchedCustomer ? { customerId: matchedCustomer.id } : {}),
+          },
+          include: {
+            customer: true,
+            items: { include: { product: true } },
+          },
+          orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
+        });
 
     const filteredByPeriod = allSales.filter((inv) => inDateRange(inv.invoiceDate, period));
     const filteredSales = matchedProduct
-      ? filteredByPeriod.filter((inv) => inv.items.some((it) => it.productId === matchedProduct.id))
+      ? filteredByPeriod.filter((inv) =>
+          inv.items.some(
+            (it) =>
+              it.productId === matchedProduct.id ||
+              it.product.name.trim().toLowerCase() === matchedProduct.name.trim().toLowerCase()
+          )
+        )
       : filteredByPeriod;
 
     let totalSalesAmt = 0;
@@ -1005,23 +1084,36 @@ export async function processAiChatQuery(
   // 5. PURCHASES & STOCK-IN
   if (wantsPurchases) {
     matchedIntents.push('PURCHASES');
-    const allPurchases = await prisma.purchaseInvoice.findMany({
-      where: {
-        userId,
-        isInternalSort: false,
-        ...(matchedSupplier ? { supplierId: matchedSupplier.id } : {}),
-      },
-      include: {
-        supplier: true,
-        items: { include: { product: true } },
-      },
-      orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
-    });
+    const allPurchases = superDataset
+      ? superDataset.purchaseInvoices.filter(
+          (inv) =>
+            !matchedSupplier ||
+            inv.supplierId === matchedSupplier.id ||
+            (inv.supplier?.name || '').trim().toLowerCase() === matchedSupplier.name.trim().toLowerCase()
+        )
+      : await prisma.purchaseInvoice.findMany({
+          where: {
+            userId,
+            isInternalSort: false,
+            ...(matchedSupplier ? { supplierId: matchedSupplier.id } : {}),
+          },
+          include: {
+            supplier: true,
+            items: { include: { product: true } },
+          },
+          orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
+        });
 
     const filteredPurchases = allPurchases
       .filter((inv) => inDateRange(inv.invoiceDate, period))
       .filter((inv) =>
-        matchedProduct ? inv.items.some((it) => it.productId === matchedProduct.id) : true
+        matchedProduct
+          ? inv.items.some(
+              (it) =>
+                it.productId === matchedProduct.id ||
+                it.product.name.trim().toLowerCase() === matchedProduct.name.trim().toLowerCase()
+            )
+          : true
       );
 
     const totalPurchAmt = round2(filteredPurchases.reduce((s, inv) => s + inv.totalAmount, 0));
@@ -1212,8 +1304,8 @@ export async function processAiChatQuery(
   if (wantsProfit) {
     matchedIntents.push('PROFIT_PNL');
     const [pnl, analytics] = await Promise.all([
-      getProfitAndLoss(userId, period.startStr, period.endStr),
-      getMonthlyProfitVsWithdrawal(userId),
+      isSuper ? getSuperAdminProfitAndLoss(userId, period.startStr, period.endStr) : getProfitAndLoss(userId, period.startStr, period.endStr),
+      isSuper ? getSuperAdminMonthlyProfitVsWithdrawal(userId) : getMonthlyProfitVsWithdrawal(userId),
     ]);
 
     highlights.push(
@@ -1267,7 +1359,7 @@ export async function processAiChatQuery(
   // 9. CASH & CAPITAL LEDGER
   if (wantsCashCapital) {
     matchedIntents.push('CASH_CAPITAL');
-    const cash = await getCashSummaryAndLedger(userId);
+    const cash = isSuper ? await getSuperAdminCashSummaryAndLedger(userId) : await getCashSummaryAndLedger(userId);
     const scopedCashLedger = cash.ledger.filter((r) => inDateRange(r.date, period));
 
     highlights.push(
@@ -1319,7 +1411,7 @@ export async function processAiChatQuery(
   // 10. TRIAL BALANCE
   if (wantsTrialBalance) {
     matchedIntents.push('TRIAL_BALANCE');
-    const tb = await getTrialBalance(userId);
+    const tb = isSuper ? await getSuperAdminTrialBalance(userId) : await getTrialBalance(userId);
     highlights.push(
       { label: lang === 'ml' ? 'ആകെ ഡെബിറ്റ്' : 'Total Debits', value: fmtINR(tb.totalDebit), tone: 'green' },
       { label: lang === 'ml' ? 'ആകെ ക്രെഡിറ്റ്' : 'Total Credits', value: fmtINR(tb.totalCredit), tone: 'green' },
@@ -1352,10 +1444,15 @@ export async function processAiChatQuery(
   // 11. JOURNAL ENTRIES
   if (wantsJournal) {
     matchedIntents.push('JOURNAL');
-    const jData = await getJournalEntries(userId, {
-      startDate: period.startStr,
-      endDate: period.endStr,
-    });
+    const jData = isSuper
+      ? await getSuperAdminJournalEntries(userId, {
+          startDate: period.startStr,
+          endDate: period.endStr,
+        })
+      : await getJournalEntries(userId, {
+          startDate: period.startStr,
+          endDate: period.endStr,
+        });
     highlights.push(
       { label: lang === 'ml' ? 'വൗച്ചറുകൾ' : 'Journal Vouchers', value: String(jData.summary.count), tone: 'blue' },
       { label: lang === 'ml' ? 'ആകെ ഡെബിറ്റ് / ക്രെഡിറ്റ്' : 'Total Debits = Credits', value: fmtINR(jData.summary.totalDebit), tone: jData.summary.isBalanced ? 'green' : 'rose' }
@@ -1388,8 +1485,8 @@ export async function processAiChatQuery(
   if (matchedIntents.length === 0) {
     matchedIntents.push(isGreeting ? 'GREETING_OVERVIEW' : 'OVERVIEW');
     const [cash, pnl] = await Promise.all([
-      getCashSummaryAndLedger(userId),
-      getProfitAndLoss(userId, period.startStr, period.endStr),
+      isSuper ? getSuperAdminCashSummaryAndLedger(userId) : getCashSummaryAndLedger(userId),
+      isSuper ? getSuperAdminProfitAndLoss(userId, period.startStr, period.endStr) : getProfitAndLoss(userId, period.startStr, period.endStr),
     ]);
     const totalStockKg = round2(productsValuation.reduce((s, p) => s + p.stockQty, 0));
     const avgRate = totalStockKg > 0 ? round2(cash.stockValue / totalStockKg) : 0;

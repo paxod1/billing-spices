@@ -16,8 +16,8 @@ const chatSchema = z.object({
 
 router.get('/ai/months', async (req, res, next) => {
   try {
-    const userId = (req as AuthenticatedRequest).user!.userId;
-    const months = await getAvailableAssistantMonths(userId);
+    const { userId, role } = (req as AuthenticatedRequest).user!;
+    const months = await getAvailableAssistantMonths(userId, role);
     res.json(months);
   } catch (err) {
     next(err);
@@ -26,13 +26,14 @@ router.get('/ai/months', async (req, res, next) => {
 
 router.post('/ai/chat', async (req, res, next) => {
   try {
-    const userId = (req as AuthenticatedRequest).user!.userId;
+    const { userId, role } = (req as AuthenticatedRequest).user!;
     const parsed = chatSchema.parse(req.body);
     const result = await processAiChatQuery(
       userId,
       parsed.message,
       parsed.language,
-      parsed.month
+      parsed.month,
+      role
     );
     res.json(result);
   } catch (err) {

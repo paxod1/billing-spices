@@ -811,7 +811,8 @@ export async function getSuperAdminSupplier360(superAdminUserId: number, supplie
 /**
  * Journal entries scoped strictly to Super Admin:
  * - Direct entries owned by superAdminUserId
- * - Plus Admin journal entries whose referenceId belongs to Super Admin's visible Sales/Purchases or their payments
+ * - Admin's Opening Cash / Capital Adjustments (so Super Admin starts from real opening cash instead of ₹0)
+ * - Plus Admin journal entries whose referenceId belongs to Super Admin's visible Sales/Purchases, payments, or expenses
  */
 async function getScopedJournalEntriesRaw(superAdminUserId: number) {
   const ds = await getSuperAdminScopedDataset(superAdminUserId);
@@ -839,6 +840,9 @@ async function getScopedJournalEntriesRaw(superAdminUserId: number) {
     where: {
       OR: [
         { userId: superAdminUserId },
+        ...(ds.adminIds.length
+          ? [{ userId: { in: ds.adminIds }, referenceType: { in: ['OPENING_CASH', 'CASH_ADJUSTMENT'] } }]
+          : []),
         ...(ds.adminIds.length && refArray.length
           ? [{ userId: { in: ds.adminIds }, referenceId: { in: refArray } }]
           : []),

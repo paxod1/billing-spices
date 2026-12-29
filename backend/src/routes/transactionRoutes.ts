@@ -23,6 +23,7 @@ import {
 } from '../services/expenseDrawingService';
 import {
   getSuperAdminCashSummaryAndLedger,
+  getSuperAdminExpenses,
   getSuperAdminMonthlyProfitVsWithdrawal,
   getSuperAdminPurchaseById,
   getSuperAdminPurchases,
@@ -489,6 +490,11 @@ router.post('/sales/payments', async (req, res, next) => {
 router.get('/expenses', async (req, res, next) => {
   try {
     const userId = getUserId(req);
+    if (isSuperAdmin(req)) {
+      const expenses = await getSuperAdminExpenses(userId);
+      res.json(expenses);
+      return;
+    }
     const expenses = await prisma.expense.findMany({
       where: { userId },
       include: { account: true },

@@ -19,13 +19,22 @@ async function getAdminUserIds(excludeUserId: number): Promise<number[]> {
  * - Own records created inside `superAdminUserId`
  * - ALL With-Tax Sales & Purchase invoices from ADMIN
  * - ONLY the Latest 5 Without-Tax Sales & Latest 5 Without-Tax Purchases from ADMIN
+ * - PLUS any older Admin Purchase invoices linked (via lotAllocations) to those visible Sales
+ * - PLUS Operating Expenses dated on or after Super Admin's earliest visible bill
  */
 export async function getSuperAdminScopedDataset(superAdminUserId: number) {
   const adminIds = await getAdminUserIds(superAdminUserId);
 
   const saleInclude = {
     customer: true,
-    items: { include: { product: true, lotAllocations: true } },
+    items: {
+      include: {
+        product: true,
+        lotAllocations: {
+          include: { purchaseItem: { select: { id: true, purchaseInvoiceId: true } } },
+        },
+      },
+    },
     payments: { include: { account: true } },
   } as const;
 
@@ -91,17 +100,94 @@ export async function getSuperAdminScopedDataset(superAdminUserId: number) {
         new Date(b.invoiceDate).getTime() - new Date(a.invoiceDate).getTime() || b.id - a.id
     );
 
-  const salesInvoices = sortByDateDesc([
-    ...superSales.map((inv) => ({ ...inv, isAdminMirror: false })),
-    ...adminTaxSales.map((inv) => ({ ...inv, isAdminMirror: true })),
-    ...adminNoTaxSalesTop5.map((inv) => ({ ...inv, isAdminMirror: true })),
+  const salesMap = new Map<number, (typeof superSales)[number] & { isAdminMirror: boolean }>();
+  for (const inv of superSales) salesMap.set(inv.id, { ...inv, isAdminMirror: false });
+  for (const inv of adminTaxSales) {
+    if (!salesMap.has(inv.id)) salesMap.set(inv.id, { ...inv, isAdminMirror: true });
+  }
+  for (const inv of adminNoTaxSalesTop5) {
+    if (!salesMap.has(inv.id)) salesMap.set(inv.id, { ...inv, isAdminMirror: true });
+  }
+  const salesInvoices = sortByDateDesc(Array.from(salesMap.values()));
+
+  // Include any Admin purchase bills whose lots supplied any visible Sales Invoice so COGS & Stock stay balanced
+  const linkedPurchaseIds = new Set<number>();
+  for (const sale of salesInvoices) {
+    for (const item of sale.items) {
+      for (const alloc of item.lotAllocations) {
+        if (alloc.purchaseItem?.purchaseInvoiceId) {
+          linkedPurchaseIds.add(alloc.purchaseItem.purchaseInvoiceId);
+        }
+      }
+    }
+  }
+
+  const basePurchaseIds = new Set<number>([
+    ...superPurchases.map((p) => p.id),
+    ...adminTaxPurchases.map((p) => p.id),
+    ...adminNoTaxPurchasesTop5.map((p) => p.id),
+  ]);
+  const missingLinkedPurchaseIds = Array.from(linkedPurchaseIds).filter(
+    (id) => !basePurchaseIds.has(id)
+  );
+  const adminLinkedPurchases =
+    adminIds.length && missingLinkedPurchaseIds.length
+      ? await prisma.purchaseInvoice.findMany({
+          where: {
+            id: { in: missingLinkedPurchaseIds },
+            userId: { in: adminIds },
+            isInternalSort: false,
+          },
+          include: purchaseInclude,
+          orderBy: [{ invoiceDate: 'desc' }, { id: 'desc' }],
+        })
+      : [];
+
+  const purchaseMap = new Map<number, (typeof superPurchases)[number] & { isAdminMirror: boolean }>();
+  for (const inv of superPurchases) purchaseMap.set(inv.id, { ...inv, isAdminMirror: false });
+  for (const inv of adminTaxPurchases) {
+    if (!purchaseMap.has(inv.id)) purchaseMap.set(inv.id, { ...inv, isAdminMirror: true });
+  }
+  for (const inv of adminNoTaxPurchasesTop5) {
+    if (!purchaseMap.has(inv.id)) purchaseMap.set(inv.id, { ...inv, isAdminMirror: true });
+  }
+  for (const inv of adminLinkedPurchases) {
+    if (!purchaseMap.has(inv.id)) purchaseMap.set(inv.id, { ...inv, isAdminMirror: true });
+  }
+  const purchaseInvoices = sortByDateDesc(Array.from(purchaseMap.values()));
+
+  const allBillDates = [
+    ...salesInvoices.map((s) => s.invoiceDate),
+    ...purchaseInvoices.map((p) => p.invoiceDate),
+  ];
+  let earliestBillDate: Date | null = null;
+  if (allBillDates.length > 0) {
+    const minMs = Math.min(...allBillDates.map((d) => new Date(d).getTime()));
+    const minDt = new Date(minMs);
+    earliestBillDate = new Date(
+      Date.UTC(minDt.getUTCFullYear(), minDt.getUTCMonth(), minDt.getUTCDate(), 0, 0, 0, 0)
+    );
+  }
+
+  const [superExpenses, adminExpenses] = await Promise.all([
+    prisma.expense.findMany({
+      where: { userId: superAdminUserId },
+      include: { account: true },
+      orderBy: [{ date: 'desc' }, { id: 'desc' }],
+    }),
+    earliestBillDate && adminIds.length
+      ? prisma.expense.findMany({
+          where: { userId: { in: adminIds }, date: { gte: earliestBillDate } },
+          include: { account: true },
+          orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        })
+      : Promise.resolve([]),
   ]);
 
-  const purchaseInvoices = sortByDateDesc([
-    ...superPurchases.map((inv) => ({ ...inv, isAdminMirror: false })),
-    ...adminTaxPurchases.map((inv) => ({ ...inv, isAdminMirror: true })),
-    ...adminNoTaxPurchasesTop5.map((inv) => ({ ...inv, isAdminMirror: true })),
-  ]);
+  const expenses = [
+    ...superExpenses.map((e) => ({ ...e, isAdminMirror: false })),
+    ...adminExpenses.map((e) => ({ ...e, isAdminMirror: true })),
+  ].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.id - a.id);
 
   const visibleSaleIds = new Set(salesInvoices.map((s) => s.id));
   const visiblePurchaseIds = new Set(purchaseInvoices.map((p) => p.id));
@@ -163,7 +249,14 @@ export async function getSuperAdminScopedDataset(superAdminUserId: number) {
     visiblePurchaseIds,
     salesPayments,
     purchasePayments,
+    expenses,
+    earliestBillDate,
   };
+}
+
+export async function getSuperAdminExpenses(superAdminUserId: number) {
+  const ds = await getSuperAdminScopedDataset(superAdminUserId);
+  return ds.expenses;
 }
 
 export async function getSuperAdminSales(
@@ -240,11 +333,32 @@ export async function getSuperAdminProductsWithValuation(superAdminUserId: numbe
 
   const purchasedKgByKey = new Map<string, number>();
   const soldKgByKey = new Map<string, number>();
+  const visibleAllocQtyByPurchaseItemId = new Map<number, number>();
+  const unallocatedSoldKgByKey = new Map<string, number>();
+
+  for (const inv of ds.salesInvoices) {
+    for (const it of inv.items) {
+      const key = it.product.name.trim().toLowerCase();
+      soldKgByKey.set(key, round4((soldKgByKey.get(key) || 0) + it.qtyKg));
+      if (it.lotAllocations.length > 0) {
+        for (const alloc of it.lotAllocations) {
+          visibleAllocQtyByPurchaseItemId.set(
+            alloc.purchaseItemId,
+            round4((visibleAllocQtyByPurchaseItemId.get(alloc.purchaseItemId) || 0) + alloc.qtyKg)
+          );
+        }
+      } else {
+        unallocatedSoldKgByKey.set(key, round4((unallocatedSoldKgByKey.get(key) || 0) + it.qtyKg));
+      }
+    }
+  }
 
   for (const inv of ds.purchaseInvoices) {
     for (const it of inv.items) {
       const key = it.product.name.trim().toLowerCase();
       purchasedKgByKey.set(key, round4((purchasedKgByKey.get(key) || 0) + it.qtyKg));
+      const allocUsed = visibleAllocQtyByPurchaseItemId.get(it.id) || 0;
+      const scopedRemainingQty = round4(Math.max(0, it.qtyKg - allocUsed));
       const list = purchaseItemsByKey.get(key) || [];
       list.push({
         id: it.id,
@@ -252,7 +366,7 @@ export async function getSuperAdminProductsWithValuation(superAdminUserId: numbe
         unit: it.unit,
         enteredQty: it.enteredQty,
         qtyKg: it.qtyKg,
-        remainingQtyKg: 0, // force FIFO slice over scoped visible purchases
+        remainingQtyKg: scopedRemainingQty,
         ratePerKg: it.ratePerKg,
         taxPercent: it.taxPercent,
         taxAmount: it.taxAmount,
@@ -268,13 +382,6 @@ export async function getSuperAdminProductsWithValuation(superAdminUserId: numbe
         },
       });
       purchaseItemsByKey.set(key, list);
-    }
-  }
-
-  for (const inv of ds.salesInvoices) {
-    for (const it of inv.items) {
-      const key = it.product.name.trim().toLowerCase();
-      soldKgByKey.set(key, round4((soldKgByKey.get(key) || 0) + it.qtyKg));
     }
   }
 
@@ -299,6 +406,15 @@ export async function getSuperAdminProductsWithValuation(superAdminUserId: numbe
           b.purchaseInvoiceId - a.purchaseInvoiceId ||
           b.id - a.id
       );
+
+      let unallocatedRem = unallocatedSoldKgByKey.get(key) || 0;
+      if (unallocatedRem > 0.0001) {
+        for (let i = pItemsDesc.length - 1; i >= 0 && unallocatedRem > 0.0001; i--) {
+          const take = Math.min(pItemsDesc[i].remainingQtyKg, unallocatedRem);
+          pItemsDesc[i].remainingQtyKg = round4(pItemsDesc[i].remainingQtyKg - take);
+          unallocatedRem = round4(unallocatedRem - take);
+        }
+      }
 
       const val = calculateFifoStockValuation(scopedStockKg, pItemsDesc);
       const effectiveAvgRate = scopedStockKg > 0.0001 ? val.fifoAvgRatePerKg : 0;
@@ -713,6 +829,9 @@ async function getScopedJournalEntriesRaw(superAdminUserId: number) {
   for (const pp of ds.purchasePayments) {
     if (pp.userId !== superAdminUserId) visibleAdminRefs.add(pp.paymentNumber);
   }
+  for (const exp of ds.expenses) {
+    if (exp.userId !== superAdminUserId) visibleAdminRefs.add(exp.expenseNumber);
+  }
 
   const refArray = Array.from(visibleAdminRefs);
 
@@ -945,7 +1064,7 @@ export async function getSuperAdminProfitAndLoss(
   startDate?: string,
   endDate?: string
 ) {
-  const { entries } = await getScopedJournalEntriesRaw(superAdminUserId);
+  const { ds, entries } = await getScopedJournalEntriesRaw(superAdminUserId);
 
   const startDt = startDate ? new Date(startDate) : null;
   const endDt = endDate ? new Date(new Date(endDate).setHours(23, 59, 59, 999)) : null;
@@ -976,19 +1095,11 @@ export async function getSuperAdminProfitAndLoss(
     }
   }
 
-  const expenses = await prisma.expense.findMany({
-    where: {
-      userId: superAdminUserId,
-      ...(startDt || endDt
-        ? {
-            date: {
-              ...(startDt ? { gte: startDt } : {}),
-              ...(endDt ? { lte: endDt } : {}),
-            },
-          }
-        : {}),
-    },
-    select: { category: true, amount: true },
+  const expenses = ds.expenses.filter((exp) => {
+    const dt = new Date(exp.date);
+    if (startDt && dt < startDt) return false;
+    if (endDt && dt > endDt) return false;
+    return true;
   });
 
   const categoryMap = new Map<string, number>();
@@ -1023,18 +1134,15 @@ export async function getSuperAdminMonthlyProfitVsWithdrawal(
   superAdminUserId: number,
   year?: number
 ) {
-  const [ds, expenses, drawings] = await Promise.all([
+  const [ds, drawings] = await Promise.all([
     getSuperAdminScopedDataset(superAdminUserId),
-    prisma.expense.findMany({
-      where: { userId: superAdminUserId },
-      select: { date: true, amount: true, category: true },
-    }),
     prisma.ownerDrawing.findMany({
       where: { userId: superAdminUserId },
       include: { account: true, partner: true },
       orderBy: { date: 'desc' },
     }),
   ]);
+  const expenses = ds.expenses;
 
   const getMonthKey = (d: Date) => {
     const dt = new Date(d);
@@ -1156,15 +1264,15 @@ export async function getSuperAdminMonthlyProfitVsWithdrawal(
 }
 
 export async function getSuperAdminDashboardSummary(superAdminUserId: number) {
-  const [cashSummary, productsVal, journalData, analytics, expenses] = await Promise.all([
+  const [cashSummary, productsVal, journalData, analytics, ds] = await Promise.all([
     getSuperAdminCashSummaryAndLedger(superAdminUserId),
     getSuperAdminProductsWithValuation(superAdminUserId),
     getSuperAdminJournalEntries(superAdminUserId),
     getSuperAdminMonthlyProfitVsWithdrawal(superAdminUserId),
-    prisma.expense.findMany({ where: { userId: superAdminUserId }, select: { date: true, amount: true } }),
+    getSuperAdminScopedDataset(superAdminUserId),
   ]);
 
-  const ds = await getSuperAdminScopedDataset(superAdminUserId);
+  const expenses = ds.expenses;
 
   const now = new Date();
   const curMonth = now.getMonth();

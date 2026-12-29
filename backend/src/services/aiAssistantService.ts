@@ -324,9 +324,8 @@ export async function getAvailableAssistantMonths(userId: number, role: string =
   const isSuper = role === 'SUPER_ADMIN';
 
   if (isSuper) {
-    const [ds, expenses, drawings, jData] = await Promise.all([
+    const [ds, drawings, jData] = await Promise.all([
       getSuperAdminScopedDataset(userId),
-      prisma.expense.findMany({ where: { userId }, select: { date: true } }),
       prisma.ownerDrawing.findMany({ where: { userId }, select: { date: true } }),
       getSuperAdminJournalEntries(userId),
     ]);
@@ -334,7 +333,7 @@ export async function getAvailableAssistantMonths(userId: number, role: string =
     const set = new Set<string>();
     ds.salesInvoices.forEach((r) => set.add(toMonthKey(r.invoiceDate)));
     ds.purchaseInvoices.forEach((r) => set.add(toMonthKey(r.invoiceDate)));
-    expenses.forEach((r) => set.add(toMonthKey(r.date)));
+    ds.expenses.forEach((r) => set.add(toMonthKey(r.date)));
     drawings.forEach((r) => set.add(toMonthKey(r.date)));
     jData.entries.forEach((r) => set.add(toMonthKey(r.date)));
 
@@ -1245,11 +1244,13 @@ export async function processAiChatQuery(
   // 7. OPERATING EXPENSES (MONTH-BASED)
   if (wantsExpenses) {
     matchedIntents.push('EXPENSES');
-    const allExpenses = await prisma.expense.findMany({
-      where: { userId },
-      include: { account: true },
-      orderBy: [{ date: 'desc' }, { id: 'desc' }],
-    });
+    const allExpenses = superDataset
+      ? superDataset.expenses
+      : await prisma.expense.findMany({
+          where: { userId },
+          include: { account: true },
+          orderBy: [{ date: 'desc' }, { id: 'desc' }],
+        });
     const scopedExpenses = allExpenses.filter((e) => inDateRange(e.date, period));
     const totalExp = round2(scopedExpenses.reduce((s, e) => s + e.amount, 0));
 

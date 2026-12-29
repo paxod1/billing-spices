@@ -23,18 +23,6 @@ const DashboardChart = dynamic(() => import('@/components/charts/DashboardChart'
     </div>
   ),
 });
-
-const CompanyTrendLineChart = dynamic(
-  () => import('@/components/charts/CompanyTrendLineChart'),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="h-full flex items-center justify-center text-xs text-slate-400">
-        Loading trend line...
-      </div>
-    ),
-  }
-);
 import { formatDate, formatINR, formatKg } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
@@ -164,37 +152,6 @@ export default function DashboardPage() {
   }, [data?.chartSeries, selectedChartMonth]);
 
   const canGoNextMonth = selectedChartMonth < maxChartMonthKey;
-
-  const trendSeries = useMemo(() => {
-    const raw = data?.chartSeries || [];
-    const byKey = new Map(raw.map((p) => [p.monthKey, p]));
-    const windowStart = shiftMonthKey(maxChartMonthKey, -5);
-    const earliestData = raw.reduce(
-      (min, p) => (p.monthKey < min ? p.monthKey : min),
-      windowStart
-    );
-    const startKey = earliestData < windowStart ? earliestData : windowStart;
-
-    const points: DashboardData['chartSeries'] = [];
-    let cursor = startKey;
-    let safety = 0;
-    while (cursor <= maxChartMonthKey && safety < 60) {
-      const existing = byKey.get(cursor);
-      points.push(
-        existing || {
-          monthKey: cursor,
-          label: formatMonthKeyShort(cursor),
-          sales: 0,
-          expenses: 0,
-          profit: 0,
-          drawings: 0,
-        }
-      );
-      cursor = shiftMonthKey(cursor, 1);
-      safety += 1;
-    }
-    return points;
-  }, [data?.chartSeries, maxChartMonthKey]);
 
   if (loading && !data) {
     return (
@@ -394,29 +351,6 @@ export default function DashboardPage() {
               </div>
             )}
           </div>
-        </div>
-      </div>
-
-      {/* Company Going Trend Line Chart (Sales, Profit, Expenses & Drawings) */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Company Growth &amp; Drawings Trend Line
-            </h2>
-            <p className="text-xs text-slate-500">
-              Month-by-month performance line across Sales, Net Profit, Expenses &amp; Owner Drawings (₹)
-            </p>
-          </div>
-          <Link
-            href="/expenses"
-            className="text-xs font-semibold text-[#689D4B] hover:text-[#43682F]"
-          >
-            View Expenses &amp; Drawings →
-          </Link>
-        </div>
-        <div className="h-64 w-full">
-          <CompanyTrendLineChart data={trendSeries} />
         </div>
       </div>
 

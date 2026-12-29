@@ -6,7 +6,9 @@ import { apiGet, apiPost, apiPut } from '@/lib/api';
 import { useApp, CompanySetting } from '@/context/AppContext';
 
 export default function SettingsPage() {
-  const { triggerRefresh, showToast, brand } = useApp();
+  const { user, triggerRefresh, showToast, brand } = useApp();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const accountLabel = isSuperAdmin ? 'Super Admin' : 'Admin';
   const [form, setForm] = useState({
     companyName: brand.companyName,
     tagline: brand.tagline,
@@ -79,11 +81,14 @@ export default function SettingsPage() {
     }
     setUpdatingPw(true);
     try {
-      await apiPost('/api/auth/change-password', { currentPassword, newPassword });
+      const res = await apiPost<{ ok: boolean; message?: string }>('/api/auth/change-password', {
+        currentPassword,
+        newPassword,
+      });
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      showToast('Admin password updated successfully');
+      showToast(res.message || `${accountLabel} password updated successfully`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to update password', 'error');
     } finally {
@@ -182,15 +187,24 @@ export default function SettingsPage() {
         </div>
       </form>
 
-      {/* Admin Security / Password Update */}
+      {/* Account Security / Password Update */}
       <form
         noValidate
         onSubmit={handlePasswordChange}
         className="bg-white rounded-xl border border-slate-200 p-6 space-y-4 shadow-2xs"
       >
-        <div className="flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-[#689D4B]" />
-          <h2 className="text-sm font-bold text-slate-900">Admin Password &amp; Security</h2>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-[#689D4B]" />
+            <h2 className="text-sm font-bold text-slate-900">
+              {accountLabel} Password &amp; Security
+            </h2>
+          </div>
+          {user && (
+            <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+              Signed in as {user.username}
+            </span>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div>
@@ -231,7 +245,7 @@ export default function SettingsPage() {
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white rounded-lg disabled:opacity-60"
           >
             {updatingPw && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Update Admin Password
+            Update {accountLabel} Password
           </button>
         </div>
       </form>

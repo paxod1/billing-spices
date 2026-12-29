@@ -76,7 +76,7 @@ export interface AuthUser {
 interface AppContextValue {
   user: AuthUser | null;
   authLoading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (password: string, username?: string) => Promise<void>;
   logout: () => Promise<void>;
   refreshTick: number;
   triggerRefresh: () => void;
@@ -210,8 +210,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [loadGlobals, refreshTick]);
 
   const login = useCallback(
-    async (username: string, password: string) => {
-      const res = await apiPost<{ user: AuthUser }>('/api/auth/login', { username, password });
+    async (password: string, username?: string) => {
+      const res = await apiPost<{ user: AuthUser }>('/api/auth/login', {
+        password,
+        ...(username?.trim() ? { username: username.trim() } : {}),
+      });
       setUser(res.user);
       setRefreshTick((t) => t + 1);
       showToast(`Welcome back, ${res.user.name}`);

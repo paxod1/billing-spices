@@ -1,12 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Leaf, Lock, User, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Leaf, Lock, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 export function LoginScreen() {
   const { login, brand, showToast } = useApp();
-  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -14,8 +13,8 @@ export function LoginScreen() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!username.trim() || !password) {
-      const msg = 'Please enter both username and password.';
+    if (!password) {
+      const msg = 'Please enter your password.';
       setError(msg);
       showToast(msg, 'error');
       return;
@@ -23,7 +22,7 @@ export function LoginScreen() {
     setLoading(true);
     setError(null);
     try {
-      await login(username.trim(), password);
+      await login(password);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Login failed';
       setError(msg);
@@ -44,43 +43,18 @@ export function LoginScreen() {
           <div>
             <h1 className="text-lg font-bold tracking-tight">{brand.companyName}</h1>
             <p className="text-xs text-white/85">
-              Billing, Inventory &amp; Double-Entry Accounting • Admin Portal
+              Billing, Inventory &amp; Double-Entry Accounting
             </p>
           </div>
         </div>
 
-        {/* Login Form */}
-        <form noValidate onSubmit={handleSubmit} className="p-7 space-y-4">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <h2 className="text-base font-bold text-slate-900">Sign in to Workspace</h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Separate isolated workspaces for Admin &amp; Super Admin
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { id: 'admin', label: 'Admin Workspace' },
-              { id: 'superadmin', label: 'Super Admin Workspace' },
-            ].map((acct) => (
-              <button
-                key={acct.id}
-                type="button"
-                onClick={() => {
-                  setUsername(acct.id);
-                  setError(null);
-                }}
-                className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-colors ${
-                  username.trim().toLowerCase() === acct.id
-                    ? 'bg-[#F4F9F1] border-[#689D4B] text-[#43682F]'
-                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                {acct.label}
-              </button>
-            ))}
+        {/* Password-Only Login Form */}
+        <form noValidate onSubmit={handleSubmit} className="p-7 space-y-5">
+          <div>
+            <h2 className="text-base font-bold text-slate-900">Sign in to Workspace</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Enter your password to open Admin or Super Admin workspace
+            </p>
           </div>
 
           {error && (
@@ -91,22 +65,6 @@ export function LoginScreen() {
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Username</label>
-            <div className="relative">
-              <User className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="admin"
-                autoComplete="username"
-                required
-                className="w-full pl-9 pr-3 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#689D4B]/30 focus:border-[#689D4B]"
-              />
-            </div>
-          </div>
-
-          <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1.5">Password</label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -114,7 +72,7 @@ export function LoginScreen() {
                 type={showPassword ? 'text' : 'password'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter admin password"
+                placeholder="Enter password"
                 autoComplete="current-password"
                 autoFocus
                 required
@@ -137,11 +95,7 @@ export function LoginScreen() {
             className="w-full py-2.5 px-4 rounded-lg bg-[#689D4B] hover:bg-[#55843B] disabled:opacity-60 text-white text-sm font-semibold shadow-sm transition-colors inline-flex items-center justify-center gap-2"
           >
             {loading && <Loader2 className="w-4 h-4 animate-spin" />}
-            {loading
-              ? 'Signing in...'
-              : username.trim().toLowerCase() === 'superadmin'
-                ? 'Login as Super Admin'
-                : 'Login as Admin'}
+            {loading ? 'Signing in...' : 'Sign In'}
           </button>
 
           <div className="pt-3 border-t border-slate-100 text-[11px] text-slate-500 text-center">

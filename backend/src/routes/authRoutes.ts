@@ -34,17 +34,31 @@ router.get('/brand', async (_req, res) => {
 router.post('/auth/login', async (req, res, next) => {
   try {
     const schema = z.object({
-      username: z.string().min(1, 'Username is required'),
+      username: z.string().optional(),
       password: z.string().min(1, 'Password is required'),
     });
     const { username, password } = schema.parse(req.body);
 
-    const user = await prisma.user.findUnique({
-      where: { username: username.trim().toLowerCase() },
-    });
+    let user = null;
+    if (username && username.trim()) {
+      const candidate = await prisma.user.findUnique({
+        where: { username: username.trim().toLowerCase() },
+      });
+      if (candidate && verifyPassword(password, candidate.passwordHash)) {
+        user = candidate;
+      }
+    } else {
+      const users = await prisma.user.findMany({ orderBy: { id: 'asc' } });
+      user = users.find((u) => verifyPassword(password, u.passwordHash)) || null;
+    }
 
-    if (!user || !verifyPassword(password, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid username or password.' });
+    if (!user) {
+      res.status(401).json({
+        error:
+          username && username.trim()
+            ? 'Invalid username or password.'
+            : 'Invalid password. Please check your password and try again.',
+      });
       return;
     }
 
@@ -117,12 +131,26 @@ router.post('/auth/change-password', requireAuth, async (req: AuthenticatedReque
       return;
     }
 
+    // Keep passwords unique across workspace accounts so password-only login always routes unambiguously
+    const otherUsers = await prisma.user.findMany({
+      where: { id: { not: user.id } },
+      select: { id: true, passwordHash: true },
+    });
+    if (otherUsers.some((other) => verifyPassword(newPassword, other.passwordHash))) {
+      res.status(400).json({
+        error:
+          'This password is already used by the other workspace account. Please choose a different password.',
+      });
+      return;
+    }
+
     await prisma.user.update({
       where: { id: user.id },
       data: { passwordHash: hashPassword(newPassword) },
     });
 
-    res.json({ ok: true, message: 'Admin password updated successfully.' });
+    const roleLabel = user.role === 'SUPER_ADMIN' ? 'Super Admin' : 'Admin';
+    res.json({ ok: true, message: `${roleLabel} password updated successfully.` });
   } catch (err) {
     next(err);
   }

@@ -467,6 +467,42 @@ export function GstFiledSummaryPanel({
   const [expanded, setExpanded] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
 
+  const yearOptions = useMemo(() => {
+    const years = new Set<string>();
+    years.add(String(new Date().getFullYear()));
+    for (const inv of invoices) {
+      const m = inv.withTax && inv.gstFiled && inv.gstFiledMonth
+        ? inv.gstFiledMonth
+        : toMonthKey(inv.invoiceDate);
+      if (m && m.length >= 4) years.add(m.slice(0, 4));
+    }
+    const sorted = Array.from(years).sort((a, b) => b.localeCompare(a));
+    return [
+      { value: 'ALL', label: 'All Years' },
+      ...sorted.map((y) => ({ value: y, label: `Year ${y}` })),
+    ];
+  }, [invoices]);
+
+  const [selectedYear, setSelectedYear] = useState<string>(() =>
+    String(new Date().getFullYear())
+  );
+
+  useEffect(() => {
+    const available = yearOptions.map((y) => y.value);
+    if (!available.includes(selectedYear)) {
+      setSelectedYear(available[1] || 'ALL');
+    }
+  }, [yearOptions, selectedYear]);
+
+  const matchesYear = (inv: GstInvoiceLike, useFiledMonth = false) => {
+    if (selectedYear === 'ALL') return true;
+    const key =
+      useFiledMonth && inv.gstFiled && inv.gstFiledMonth
+        ? inv.gstFiledMonth
+        : toMonthKey(inv.invoiceDate);
+    return Boolean(key && key.startsWith(`${selectedYear}-`));
+  };
+
   const taxInvoices = useMemo(() => invoices.filter((i) => i.withTax), [invoices]);
   const filedInvoices = useMemo(
     () => taxInvoices.filter((i) => i.gstFiled),
@@ -476,6 +512,33 @@ export function GstFiledSummaryPanel({
     () => taxInvoices.filter((i) => !i.gstFiled),
     [taxInvoices]
   );
+
+  const yearStats = useMemo(() => {
+    const sumList = (list: GstInvoiceLike[]) =>
+      list.reduce(
+        (acc, inv) => ({
+          count: acc.count + 1,
+          taxable: round2(acc.taxable + inv.subtotal),
+          gst: round2(acc.gst + inv.taxAmount),
+          total: round2(acc.total + inv.totalAmount),
+        }),
+        { count: 0, taxable: 0, gst: 0, total: 0 }
+      );
+
+    const yrAll = invoices.filter((inv) => matchesYear(inv, true));
+    const yrTax = yrAll.filter((inv) => inv.withTax);
+    const yrFiled = yrTax.filter((inv) => inv.gstFiled);
+    const yrUnfiled = yrTax.filter((inv) => !inv.gstFiled);
+    const yrNoTax = yrAll.filter((inv) => !inv.withTax);
+
+    return {
+      allBills: sumList(yrAll),
+      combinedTax: sumList(yrTax),
+      filed: sumList(yrFiled),
+      unfiled: sumList(yrUnfiled),
+      noTax: sumList(yrNoTax),
+    };
+  }, [invoices, selectedYear]);
 
   const monthlyRows = useMemo(() => {
     const map = new Map<
@@ -495,6 +558,7 @@ export function GstFiledSummaryPanel({
 
     for (const inv of filedInvoices) {
       const key = inv.gstFiledMonth || toMonthKey(inv.invoiceDate) || 'UNKNOWN';
+      if (selectedYear !== 'ALL' && !key.startsWith(`${selectedYear}-`)) continue;
       const existing = map.get(key) || {
         monthKey: key,
         monthLabel: key === 'UNKNOWN' ? 'Unassigned Month' : formatMonthKeyLabel(key),
@@ -522,7 +586,7 @@ export function GstFiledSummaryPanel({
     }
 
     return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-  }, [filedInvoices]);
+  }, [filedInvoices, selectedYear]);
 
   const activeSummary = useMemo(() => {
     const targetRows =
@@ -551,21 +615,11 @@ export function GstFiledSummaryPanel({
     );
   }, [monthlyRows, selectedFiledMonth]);
 
-  const pendingSummary = useMemo(() => {
-    return pendingInvoices.reduce(
-      (acc, inv) => ({
-        count: acc.count + 1,
-        taxableValue: round2(acc.taxableValue + inv.subtotal),
-        totalGst: round2(acc.totalGst + inv.taxAmount),
-        totalTurnover: round2(acc.totalTurnover + inv.totalAmount),
-      }),
-      { count: 0, taxableValue: 0, totalGst: 0, totalTurnover: 0 }
-    );
-  }, [pendingInvoices]);
-
   if (taxInvoices.length === 0) {
     return null;
   }
+
+  const yearHeading = selectedYear === 'ALL' ? 'All Years' : `Year ${selectedYear}`;
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
@@ -629,53 +683,126 @@ export function GstFiledSummaryPanel({
 
       {expanded && (
         <div className="p-4 space-y-4">
-          {/* 4 GST Turnover Summary Boxes */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-            <div className="min-w-0 p-3 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] overflow-hidden">
-              <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
-                GST Filed Turnover (Incl. Tax)
+          {/* Yearly Total Turnover Strip (Filed + Unfiled + All Bills) */}
+          <div className="p-3.5 rounded-xl bg-slate-50/80 border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
+                  {yearHeading} Total Turnover Summary (Filed + Unfiled)
+                </div>
+                <div className="text-[11px] text-slate-500">
+                  Total {kind === 'SALE' ? 'sales' : 'purchase'} turnover for {yearHeading.toLowerCase()} combining filed and pending GST bills
+                </div>
               </div>
-              <div className="mt-1 text-base font-bold text-[#375328] tabular-nums whitespace-nowrap overflow-x-auto">
-                {formatINR(activeSummary.totalTurnover)}
-              </div>
-              <div className="text-[11px] text-[#43682F]/80 mt-0.5 truncate">
-                {activeSummary.count} filed bill(s)
+              <div className="w-36">
+                <Dropdown
+                  value={selectedYear}
+                  onChange={(yr) => {
+                    setSelectedYear(yr);
+                    if (
+                      yr !== 'ALL' &&
+                      selectedFiledMonth !== 'ALL' &&
+                      !selectedFiledMonth.startsWith(`${yr}-`)
+                    ) {
+                      onSelectFiledMonth('ALL');
+                    }
+                  }}
+                  options={yearOptions}
+                  searchable={false}
+                />
               </div>
             </div>
 
-            <div className="min-w-0 p-3 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="min-w-0 p-3 rounded-xl bg-white border border-slate-300 overflow-hidden">
+                <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide truncate">
+                  {yearHeading} GST Total (Filed + Unfiled)
+                </div>
+                <div className="mt-1 text-base font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                  {formatINR(yearStats.combinedTax.total)}
+                </div>
+                <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                  {yearStats.combinedTax.count} tax bills • GST {formatINR(yearStats.combinedTax.gst)}
+                </div>
+              </div>
+
+              <div className="min-w-0 p-3 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] overflow-hidden">
+                <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
+                  {yearHeading} Filed Total
+                </div>
+                <div className="mt-1 text-base font-bold text-[#375328] tabular-nums whitespace-nowrap overflow-x-auto">
+                  {formatINR(yearStats.filed.total)}
+                </div>
+                <div className="text-[11px] text-[#43682F]/80 mt-0.5 truncate">
+                  {yearStats.filed.count} filed • Taxable {formatINR(yearStats.filed.taxable)}
+                </div>
+              </div>
+
+              <div className="min-w-0 p-3 rounded-xl bg-amber-50/50 border border-amber-200 overflow-hidden">
+                <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide truncate">
+                  {yearHeading} Unfiled Total
+                </div>
+                <div className="mt-1 text-base font-bold text-amber-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                  {formatINR(yearStats.unfiled.total)}
+                </div>
+                <div className="text-[11px] text-amber-800/80 mt-0.5 truncate">
+                  {yearStats.unfiled.count} pending • GST {formatINR(yearStats.unfiled.gst)}
+                </div>
+              </div>
+
+              <div className="min-w-0 p-3 rounded-xl bg-sky-50/50 border border-sky-200 overflow-hidden">
+                <div className="text-[11px] font-semibold text-sky-700 uppercase tracking-wide truncate">
+                  {yearHeading} Total (Tax + Non-Tax)
+                </div>
+                <div className="mt-1 text-base font-bold text-sky-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                  {formatINR(yearStats.allBills.total)}
+                </div>
+                <div className="text-[11px] text-sky-700/80 mt-0.5 truncate">
+                  {yearStats.allBills.count} all bills • No-Tax {formatINR(yearStats.noTax.total)}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Selected Month / Active Filed Breakdown */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="min-w-0 p-3 rounded-xl bg-white border border-slate-200 overflow-hidden">
               <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide truncate">
-                Taxable Value (Excl. Tax)
+                {selectedFiledMonth === 'ALL'
+                  ? `${yearHeading} Filed Taxable Value`
+                  : `${formatMonthKeyLabel(selectedFiledMonth)} Taxable Value`}
               </div>
               <div className="mt-1 text-base font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto">
                 {formatINR(activeSummary.taxableValue)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                Base turnover before GST
+                {activeSummary.count} filed bill(s) excl. GST
               </div>
             </div>
 
-            <div className="min-w-0 p-3 rounded-xl bg-sky-50/50 border border-sky-200 overflow-hidden">
+            <div className="min-w-0 p-3 rounded-xl bg-white border border-slate-200 overflow-hidden">
               <div className="text-[11px] font-semibold text-sky-700 uppercase tracking-wide truncate">
                 {kind === 'SALE' ? 'Output GST Filed' : 'Input GST Filed'}
               </div>
               <div className="mt-1 text-base font-bold text-sky-900 tabular-nums whitespace-nowrap overflow-x-auto">
                 {formatINR(activeSummary.totalGst)}
               </div>
-              <div className="text-[11px] text-sky-700/80 mt-0.5 truncate">
-                CGST {formatINR(activeSummary.cgst)} • SGST {formatINR(activeSummary.sgst)}
+              <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                CGST {formatINR(activeSummary.cgst)} • SGST {formatINR(activeSummary.sgst)} • IGST {formatINR(activeSummary.igst)}
               </div>
             </div>
 
-            <div className="min-w-0 p-3 rounded-xl bg-amber-50/50 border border-amber-200 overflow-hidden">
-              <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide truncate">
-                Unfiled Tax Bills Pending
+            <div className="min-w-0 p-3 rounded-xl bg-[#F4F9F1]/70 border border-[#C9E2BA] overflow-hidden">
+              <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
+                {selectedFiledMonth === 'ALL'
+                  ? `${yearHeading} Filed Turnover (Incl. GST)`
+                  : `${formatMonthKeyLabel(selectedFiledMonth)} Filed Turnover`}
               </div>
-              <div className="mt-1 text-base font-bold text-amber-900 tabular-nums whitespace-nowrap overflow-x-auto">
-                {formatINR(pendingSummary.totalTurnover)}
+              <div className="mt-1 text-base font-bold text-[#375328] tabular-nums whitespace-nowrap overflow-x-auto">
+                {formatINR(activeSummary.totalTurnover)}
               </div>
-              <div className="text-[11px] text-amber-800/80 mt-0.5 truncate">
-                {pendingSummary.count} tax bill(s) awaiting filing
+              <div className="text-[11px] text-[#43682F]/80 mt-0.5 truncate">
+                Taxable + GST total
               </div>
             </div>
           </div>

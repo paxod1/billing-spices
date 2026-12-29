@@ -17,6 +17,7 @@ interface ModalShellProps {
   onSubmit?: (e: React.FormEvent) => void;
   footerExtra?: React.ReactNode;
   hideFooter?: boolean;
+  printable?: boolean;
   children: React.ReactNode;
 }
 
@@ -41,6 +42,7 @@ export function ModalShell({
   onSubmit,
   footerExtra,
   hideFooter = false,
+  printable = false,
   children,
 }: ModalShellProps) {
   useEffect(() => {
@@ -62,13 +64,13 @@ export function ModalShell({
     <div
       className={
         isDrawer
-          ? `w-full ${SIZE_CLASSES[size]} bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col`
-          : `w-full ${SIZE_CLASSES[size]} bg-white rounded-xl shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden`
+          ? `w-full ${SIZE_CLASSES[size]} bg-white h-full shadow-2xl border-l border-slate-200 flex flex-col ${printable ? 'print-reset' : ''}`
+          : `w-full ${SIZE_CLASSES[size]} bg-white rounded-xl shadow-2xl border border-slate-200 max-h-[92vh] flex flex-col overflow-hidden ${printable ? 'print-reset' : ''}`
       }
       onClick={(e) => e.stopPropagation()}
     >
       {/* Header */}
-      <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0">
+      <div className={`px-6 py-4 border-b border-slate-200 flex items-center justify-between bg-slate-50/70 shrink-0 ${printable ? 'no-print' : ''}`}>
         <div>
           <h2 className="text-lg font-bold text-slate-900">{title}</h2>
           {subtitle && <p className="text-sm text-slate-500 mt-0.5">{subtitle}</p>}
@@ -127,7 +129,7 @@ export function ModalShell({
         </form>
       ) : (
         <>
-          <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
+          <div className={`flex-1 overflow-y-auto px-6 py-5 space-y-5 ${printable ? 'print-reset' : ''}`}>
             {error && (
               <div className="flex items-start gap-2.5 p-3.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 text-sm">
                 <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
@@ -137,7 +139,7 @@ export function ModalShell({
             {children}
           </div>
           {!hideFooter && (
-            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0">
+            <div className="px-6 py-4 border-t border-slate-200 bg-slate-50/80 flex items-center justify-between gap-3 shrink-0 no-print">
               <div className="text-sm text-slate-600 font-medium">{footerExtra}</div>
               <button
                 type="button"
@@ -157,8 +159,8 @@ export function ModalShell({
     <div
       className={
         isDrawer
-          ? 'fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex justify-end no-print'
-          : 'fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4 no-print'
+          ? `fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-[1px] flex justify-end ${printable ? 'print-reset' : 'no-print'}`
+          : `fixed inset-0 z-50 bg-slate-900/45 backdrop-blur-[1px] flex items-center justify-center p-4 ${printable ? 'print-reset' : 'no-print'}`
       }
       onClick={() => !loading && onClose()}
     >

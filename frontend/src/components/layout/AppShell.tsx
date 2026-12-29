@@ -124,7 +124,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen flex bg-[#F8FAFC] text-[#0F172A]">
+    <div className="min-h-screen flex bg-[#F8FAFC] text-[#0F172A] print:block print:min-h-0 print:bg-white">
       {/* Persistent Collapsible Left Sidebar */}
       <aside
         className={`${
@@ -261,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col print:block">
         {/* Top Quick-Action Desktop Bar */}
         <header className="h-12 bg-white border-b border-slate-200 px-4 flex items-center justify-between gap-2 sticky top-0 z-30 no-print overflow-x-auto">
           <div className="flex items-center gap-1.5 flex-nowrap shrink-0">
@@ -389,7 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 min-w-0 p-6 lg:p-7 max-w-[1800px] w-full mx-auto">{children}</main>
+        <main className="flex-1 min-w-0 p-6 lg:p-7 max-w-[1800px] w-full mx-auto print:p-0 print:max-w-none">{children}</main>
       </div>
 
       {/* Global Modal-Driven Workflow Registry */}

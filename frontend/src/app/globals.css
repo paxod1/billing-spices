@@ -79,8 +79,12 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
   html {
-    font-size: 14px;
+    font-size: 13px;
   }
   body {
     background: #ffffff !important;
@@ -93,12 +97,28 @@
   }
   .print-reset {
     position: static !important;
+    display: block !important;
     overflow: visible !important;
     box-shadow: none !important;
     border: none !important;
+    border-radius: 0 !important;
     padding: 0 !important;
     margin: 0 !important;
     width: 100% !important;
     max-width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+  }
+  table.print-table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+    page-break-inside: auto;
+  }
+  table.print-table thead {
+    display: table-header-group;
+  }
+  table.print-table tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

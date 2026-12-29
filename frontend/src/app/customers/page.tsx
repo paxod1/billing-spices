@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Users, Printer, ArrowDownLeft, Pencil } from 'lucide-react';
 import { apiGet } from '@/lib/api';
-import { formatDate, formatINR } from '@/lib/format';
+import { formatDate, formatINR, round2 } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { ModalShell } from '@/components/ui/ModalShell';
@@ -12,6 +12,7 @@ import {
   DatePeriodFilter,
   DatePeriodState,
   DEFAULT_DATE_PERIOD,
+  formatMonthKeyLabel,
   matchesDatePeriod,
   useMonthOptions,
 } from '@/components/ui/DatePeriodFilter';
@@ -52,7 +53,8 @@ interface Customer360 {
 }
 
 export default function CustomersPage() {
-  const { refreshTick, openModal, showToast } = useApp();
+  const { refreshTick, openModal, showToast, company, brand } = useApp();
+  const brandName = company?.companyName || brand.companyName;
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -119,6 +121,47 @@ export default function CustomersPage() {
     detailDateFilter,
   ]);
 
+  const isDetailFiltered =
+    detailDateFilter.month !== 'ALL' ||
+    Boolean(detailDateFilter.startDate || detailDateFilter.endDate);
+
+  const detailFilterDurationLabel = useMemo(() => {
+    if (!isDetailFiltered) return '';
+    if (detailDateFilter.startDate || detailDateFilter.endDate) {
+      const formatIsoLocal = (iso: string) => {
+        const [y, m, d] = iso.split('-').map(Number);
+        if (!y || !m || !d) return iso;
+        return formatDate(new Date(y, m - 1, d));
+      };
+      const start = detailDateFilter.startDate ? formatIsoLocal(detailDateFilter.startDate) : 'Beginning';
+      const end = detailDateFilter.endDate ? formatIsoLocal(detailDateFilter.endDate) : 'Today';
+      return `${start} to ${end}`;
+    }
+    if (detailDateFilter.month !== 'ALL') {
+      return formatMonthKeyLabel(detailDateFilter.month);
+    }
+    return '';
+  }, [detailDateFilter, isDetailFiltered]);
+
+  const detailSummary = useMemo(() => {
+    if (!detail) {
+      return { totalBilled: 0, totalReceived: 0, netBalanceDue: 0 };
+    }
+    if (!isDetailFiltered) {
+      return {
+        totalBilled: detail.summary.totalBilled,
+        totalReceived: detail.summary.totalReceived,
+        netBalanceDue: detail.summary.netBalanceDue,
+      };
+    }
+    const totalBilled = round2(filteredDetailLedger.reduce((s, r) => s + r.billed, 0));
+    const totalReceived = round2(filteredDetailLedger.reduce((s, r) => s + r.received, 0));
+    const netBalanceDue = round2(totalBilled - totalReceived);
+    return { totalBilled, totalReceived, netBalanceDue };
+  }, [detail, isDetailFiltered, filteredDetailLedger]);
+
+  const isDetailModalOpen = Boolean(detail) || detailLoading;
+
   const kpis = useMemo(() => {
     const billed = customers.reduce((s, c) => s + c.totalBilled, 0);
     const received = customers.reduce((s, c) => s + c.totalReceived, 0);
@@ -127,7 +170,8 @@ export default function CustomersPage() {
   }, [customers]);
 
   return (
-    <div className="space-y-5">
+    <>
+    <div className={isDetailModalOpen ? 'space-y-5 no-print' : 'space-y-5'}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">Customers Directory & 360° Ledgers</h1>
@@ -264,9 +308,11 @@ export default function CustomersPage() {
         />
       </div>
 
-      {/* Customer 360° Detail Drawer */}
+      </div>
+
+      {/* Customer 360° Detail Modal (Printable) */}
       <ModalShell
-        open={Boolean(detail) || detailLoading}
+        open={isDetailModalOpen}
         onClose={() => setDetail(null)}
         title={detail ? `${detail.customer.name} — Customer 360° Ledger` : 'Loading Customer Ledger...'}
         subtitle={
@@ -277,21 +323,59 @@ export default function CustomersPage() {
         variant="modal"
         size="2xl"
         hideFooter
+        printable
       >
         {detail && (
           <div className="space-y-5">
-            {/* Top Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <KpiCard label="Total Billed" value={formatINR(detail.summary.totalBilled)} />
+            {/* Print-Only Statement Header (Hidden on Screen) */}
+            <div className="hidden print:block border-b border-slate-300 pb-3">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <div className="text-base font-bold text-slate-900">{brandName}</div>
+                  {company?.address && (
+                    <div className="text-[11px] text-slate-600">{company.address}</div>
+                  )}
+                  <div className="text-sm font-bold text-slate-900 mt-2">
+                    {detail.customer.name} — Customer 360° Ledger Statement
+                  </div>
+                  <div className="text-[11px] text-slate-600 mt-0.5">
+                    {detail.customer.phone || 'No phone'} • {detail.customer.billingAddress || 'No address'}
+                    {detail.customer.gstin ? ` • GSTIN: ${detail.customer.gstin}` : ''}
+                  </div>
+                </div>
+                <div className="text-right text-[11px] text-slate-600 shrink-0">
+                  <div>Printed: {formatDate(new Date())}</div>
+                  {isDetailFiltered && detailFilterDurationLabel && (
+                    <div className="mt-1 inline-block px-2 py-0.5 rounded border border-slate-300 bg-slate-50 font-semibold text-slate-800">
+                      Duration: {detailFilterDurationLabel}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Top Summary Cards (Reflect active filter duration) */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 print:grid-cols-3 gap-3">
+              <KpiCard
+                label="Total Billed"
+                value={formatINR(detailSummary.totalBilled)}
+                subtext={isDetailFiltered && detailFilterDurationLabel ? detailFilterDurationLabel : undefined}
+              />
               <KpiCard
                 label="Total Received"
-                value={formatINR(detail.summary.totalReceived)}
+                value={formatINR(detailSummary.totalReceived)}
                 tone="brand"
+                subtext={isDetailFiltered && detailFilterDurationLabel ? detailFilterDurationLabel : undefined}
               />
               <KpiCard
                 label="Net Balance Due"
-                value={formatINR(detail.summary.netBalanceDue)}
-                tone={detail.summary.netBalanceDue > 0 ? 'rose' : 'default'}
+                value={formatINR(detailSummary.netBalanceDue)}
+                tone={detailSummary.netBalanceDue > 0 ? 'rose' : 'default'}
+                subtext={
+                  isDetailFiltered && detailFilterDurationLabel
+                    ? `Period Net • All-time Due: ${formatINR(detail.summary.netBalanceDue)}`
+                    : undefined
+                }
               />
             </div>
 
@@ -350,8 +434,8 @@ export default function CustomersPage() {
               />
             </div>
 
-            {/* Chronological Ledger Table */}
-            <div className="border border-slate-200 rounded-lg overflow-hidden">
+            {/* Interactive Paginated Ledger Table (Screen Only) */}
+            <div className="border border-slate-200 rounded-lg overflow-hidden no-print">
               <table className="w-full text-xs">
                 <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                   <tr>
@@ -408,9 +492,59 @@ export default function CustomersPage() {
                 itemLabel="entries"
               />
             </div>
+
+            {/* Complete Multi-Page Ledger Table (Print Only — includes all filtered rows across pages) */}
+            <div className="hidden print:block border border-slate-300 rounded-lg overflow-visible">
+              <table className="w-full text-[11px] print-table">
+                <thead className="bg-slate-100 border-b border-slate-300 text-slate-700">
+                  <tr>
+                    <th className="text-left px-2 py-2 font-semibold whitespace-nowrap">Date</th>
+                    <th className="text-left px-2 py-2 font-semibold whitespace-nowrap">Ref #</th>
+                    <th className="text-left px-2 py-2 font-semibold">Transaction Particulars</th>
+                    <th className="text-left px-2 py-2 font-semibold whitespace-nowrap">Status</th>
+                    <th className="text-right px-2 py-2 font-semibold whitespace-nowrap">Billed (+)</th>
+                    <th className="text-right px-2 py-2 font-semibold whitespace-nowrap">Received (-)</th>
+                    <th className="text-right px-2 py-2 font-semibold whitespace-nowrap">Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredDetailLedger.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-5 text-center text-slate-500">
+                        No transactions recorded for this period.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredDetailLedger.map((row) => (
+                      <tr key={row.id} className="bg-white">
+                        <td className="px-2 py-1.5 text-slate-700 whitespace-nowrap">
+                          {formatDate(row.date)}
+                        </td>
+                        <td className="px-2 py-1.5 font-semibold text-slate-900 whitespace-nowrap">
+                          {row.refNumber}
+                        </td>
+                        <td className="px-2 py-1.5 text-slate-800">{row.description}</td>
+                        <td className="px-2 py-1.5 whitespace-nowrap">
+                          <StatusBadge status={row.status} />
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-slate-900 whitespace-nowrap">
+                          {row.billed > 0 ? formatINR(row.billed) : '—'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-emerald-700 font-medium whitespace-nowrap">
+                          {row.received > 0 ? formatINR(row.received) : '—'}
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                          {formatINR(row.runningBalance)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </ModalShell>
-    </div>
+    </>
   );
 }

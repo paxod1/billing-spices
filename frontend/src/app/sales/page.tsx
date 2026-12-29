@@ -1,11 +1,20 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Search, Printer, ArrowDownLeft, Eye, Pencil, Trash2, Lock } from 'lucide-react';
-import { apiDelete, apiGet } from '@/lib/api';
+import { Plus, Search, Printer, ArrowDownLeft, Eye, Pencil, Trash2, Lock, FileCheck2 } from 'lucide-react';
+import { apiDelete, apiGet, apiPatch } from '@/lib/api';
 import { formatDate, formatINR, isWithin24Hours } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
+import { Dropdown } from '@/components/ui/Dropdown';
+import { ActionMenu } from '@/components/ui/ActionMenu';
+import {
+  formatGstMonthShort,
+  GstFilingCell,
+  GstFilingModal,
+  GstFilingTarget,
+  TaxAmountCell,
+} from '@/components/ui/GstFilingControl';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { TablePagination, usePagination } from '@/components/ui/TablePagination';
 import {
@@ -33,6 +42,8 @@ interface SalesInvoice {
   paidAmount: number;
   balanceDue: number;
   status: string;
+  gstFiled: boolean;
+  gstFiledMonth?: string | null;
   createdAt: string;
   notes?: string | null;
   customer: {
@@ -66,11 +77,13 @@ export default function SalesPage() {
   const { refreshTick, openModal, triggerRefresh, showToast } = useApp();
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [taxFilter, setTaxFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<SalesInvoice | null>(null);
   const [printInvoice, setPrintInvoice] = useState<PrintableInvoice | null>(null);
+  const [gstTarget, setGstTarget] = useState<GstFilingTarget | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<SalesInvoice | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -114,6 +127,53 @@ export default function SalesPage() {
     }
   };
 
+  const handleSaveGstFiling = async (payload: {
+    id: number;
+    gstFiled: boolean;
+    gstFiledMonth: string | null;
+  }) => {
+    const updated = await apiPatch<{
+      id: number;
+      invoiceNumber: string;
+      gstFiled: boolean;
+      gstFiledMonth?: string | null;
+    }>(`/api/sales/${payload.id}/gst-filing`, {
+      gstFiled: payload.gstFiled,
+      gstFiledMonth: payload.gstFiledMonth,
+    });
+    setInvoices((prev) =>
+      prev.map((row) =>
+        row.id === updated.id
+          ? { ...row, gstFiled: updated.gstFiled, gstFiledMonth: updated.gstFiledMonth }
+          : row
+      )
+    );
+    setSelected((prev) =>
+      prev && prev.id === updated.id
+        ? { ...prev, gstFiled: updated.gstFiled, gstFiledMonth: updated.gstFiledMonth }
+        : prev
+    );
+    showToast(
+      updated.gstFiled
+        ? `${updated.invoiceNumber} marked GST Filed (${formatGstMonthShort(updated.gstFiledMonth)})`
+        : `${updated.invoiceNumber} marked GST Pending`
+    );
+  };
+
+  const toGstTarget = (inv: SalesInvoice): GstFilingTarget => ({
+    id: inv.id,
+    invoiceNumber: inv.invoiceNumber,
+    invoiceDate: inv.invoiceDate,
+    partyName: inv.customer.name,
+    withTax: inv.withTax,
+    taxType: inv.taxType,
+    subtotal: inv.subtotal,
+    taxAmount: inv.taxAmount,
+    totalAmount: inv.totalAmount,
+    gstFiled: inv.gstFiled,
+    gstFiledMonth: inv.gstFiledMonth,
+  });
+
   const monthOptions = useMonthOptions(useMemo(() => invoices.map((i) => i.invoiceDate), [invoices]));
 
   const periodFiltered = useMemo(() => {
@@ -123,6 +183,10 @@ export default function SalesPage() {
   const filtered = useMemo(() => {
     return periodFiltered.filter((inv) => {
       if (statusFilter !== 'ALL' && inv.status !== statusFilter) return false;
+      if (taxFilter === 'WITH_TAX' && !inv.withTax) return false;
+      if (taxFilter === 'NO_TAX' && inv.withTax) return false;
+      if (taxFilter === 'GST_FILED' && (!inv.withTax || !inv.gstFiled)) return false;
+      if (taxFilter === 'GST_PENDING' && (!inv.withTax || inv.gstFiled)) return false;
       if (search.trim()) {
         const s = search.toLowerCase();
         return (
@@ -132,9 +196,9 @@ export default function SalesPage() {
       }
       return true;
     });
-  }, [periodFiltered, statusFilter, search]);
+  }, [periodFiltered, statusFilter, taxFilter, search]);
 
-  const pagination = usePagination(filtered, 10, [statusFilter, search, dateFilter]);
+  const pagination = usePagination(filtered, 10, [statusFilter, taxFilter, search, dateFilter]);
 
   const kpis = useMemo(() => {
     const totalSales = periodFiltered.reduce((s, i) => s + i.totalAmount, 0);
@@ -222,6 +286,19 @@ export default function SalesPage() {
           />
         </div>
         <DatePeriodFilter value={dateFilter} onChange={setDateFilter} monthOptions={monthOptions} />
+        <div className="w-40">
+          <Dropdown
+            value={taxFilter}
+            onChange={setTaxFilter}
+            options={[
+              { value: 'ALL', label: 'All Tax Types' },
+              { value: 'WITH_TAX', label: 'With GST Only' },
+              { value: 'NO_TAX', label: 'No Tax Only' },
+              { value: 'GST_FILED', label: 'GST Filed' },
+              { value: 'GST_PENDING', label: 'GST Pending' },
+            ]}
+          />
+        </div>
         <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
           {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
             <button
@@ -241,32 +318,33 @@ export default function SalesPage() {
       </div>
 
       {/* Data Table */}
-      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs">
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs">
+      <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+        <div className="w-full overflow-x-auto">
+          <table className="w-full min-w-[1040px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="text-left px-4 py-2.5 font-semibold">Invoice #</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Date</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Customer</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Tax</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Status</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Total Amount</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Paid</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Balance Due</th>
-                <th className="text-right px-4 py-2.5 font-semibold">Actions</th>
+                <th className="text-left px-4 py-2.5 font-semibold whitespace-nowrap">Invoice #</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Date</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Customer</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Tax / GST</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">GST Filed?</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Status</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Total Amount</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Paid</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Balance Due</th>
+                <th className="text-right px-4 py-2.5 font-semibold whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-slate-400">
+                  <td colSpan={10} className="p-8 text-center text-slate-400">
                     Loading sales invoices...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="p-8 text-center text-slate-400">
+                  <td colSpan={10} className="p-8 text-center text-slate-400">
                     No matching sales invoices found.
                   </td>
                 </tr>
@@ -277,74 +355,91 @@ export default function SalesPage() {
                     onClick={() => setSelected(inv)}
                     className="hover:bg-slate-50/80 cursor-pointer"
                   >
-                    <td className="px-4 py-2.5 font-semibold text-slate-900">{inv.invoiceNumber}</td>
-                    <td className="px-3 py-2.5 text-slate-600">{formatDate(inv.invoiceDate)}</td>
-                    <td className="px-3 py-2.5 font-medium text-slate-800">{inv.customer.name}</td>
-                    <td className="px-3 py-2.5 text-slate-500">
-                      {inv.withTax ? `GST (${formatINR(inv.taxAmount)})` : 'No Tax'}
+                    <td className="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                      {inv.invoiceNumber}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                      {formatDate(inv.invoiceDate)}
+                    </td>
+                    <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap max-w-[200px] truncate">
+                      {inv.customer.name}
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <TaxAmountCell
+                        withTax={inv.withTax}
+                        taxType={inv.taxType}
+                        taxAmount={inv.taxAmount}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
+                      <GstFilingCell
+                        withTax={inv.withTax}
+                        gstFiled={inv.gstFiled}
+                        gstFiledMonth={inv.gstFiledMonth}
+                        onClick={() => setGstTarget(toGstTarget(inv))}
+                      />
+                    </td>
+                    <td className="px-3 py-2.5 whitespace-nowrap">
                       <StatusBadge status={inv.status} />
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
                       {formatINR(inv.totalAmount)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums text-emerald-700 whitespace-nowrap">
                       {formatINR(inv.paidAmount)}
                     </td>
-                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-rose-700">
+                    <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-rose-700 whitespace-nowrap">
                       {formatINR(inv.balanceDue)}
                     </td>
                     <td
-                      className="px-4 py-2.5 text-right space-x-1.5 whitespace-nowrap"
+                      className="px-4 py-2.5 text-right whitespace-nowrap"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      {inv.balanceDue > 0.005 && (
-                        <button
-                          type="button"
-                          onClick={() => openModal('SALES_PAYMENT', { salesInvoiceId: inv.id })}
-                          className="px-2 py-1 text-[11px] font-semibold bg-[#F4F9F1] text-[#43682F] border border-[#C9E2BA] rounded hover:bg-[#E5F1DE]"
-                        >
-                          Receive
-                        </button>
-                      )}
-                      {isWithin24Hours(inv.createdAt) && (
-                        <button
-                          type="button"
-                          onClick={() => openModal('EDIT_SALE', { salesInvoiceId: inv.id })}
-                          className="p-1 text-slate-500 hover:text-[#43682F] inline-flex items-center"
-                          title="Edit Invoice (within 24h)"
-                        >
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setDeleteError(null);
-                          setDeleteTarget(inv);
-                        }}
-                        className="p-1 text-slate-500 hover:text-rose-600 inline-flex items-center"
-                        title="Delete & Reverse Invoice"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPrintInvoice(toPrintable(inv))}
-                        className="p-1 text-slate-500 hover:text-slate-900 inline-flex items-center"
-                        title="Print A4 / Thermal"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSelected(inv)}
-                        className="p-1 text-slate-500 hover:text-slate-900 inline-flex items-center"
-                        title="View Details"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                      </button>
+                      <ActionMenu
+                        items={[
+                          {
+                            label: 'View Details',
+                            icon: <Eye className="w-3.5 h-3.5" />,
+                            onClick: () => setSelected(inv),
+                          },
+                          {
+                            label: 'Print Invoice',
+                            icon: <Printer className="w-3.5 h-3.5" />,
+                            onClick: () => setPrintInvoice(toPrintable(inv)),
+                          },
+                          {
+                            label: 'Receive Payment',
+                            icon: <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600" />,
+                            tone: 'brand',
+                            hidden: inv.balanceDue <= 0.005,
+                            onClick: () => openModal('SALES_PAYMENT', { salesInvoiceId: inv.id }),
+                          },
+                          {
+                            label: inv.gstFiled ? 'Edit GST Filing' : 'Mark GST Filed',
+                            icon: <FileCheck2 className="w-3.5 h-3.5 text-[#689D4B]" />,
+                            tone: 'brand',
+                            hidden: !inv.withTax,
+                            onClick: () => setGstTarget(toGstTarget(inv)),
+                          },
+                          {
+                            label: 'Edit Invoice (24h)',
+                            icon: <Pencil className="w-3.5 h-3.5" />,
+                            dividerBefore: true,
+                            hidden: !isWithin24Hours(inv.createdAt),
+                            onClick: () => openModal('EDIT_SALE', { salesInvoiceId: inv.id }),
+                          },
+                          {
+                            label: 'Delete & Reverse',
+                            icon: <Trash2 className="w-3.5 h-3.5" />,
+                            tone: 'danger',
+                            dividerBefore: !isWithin24Hours(inv.createdAt),
+                            onClick: () => {
+                              setDeleteError(null);
+                              setDeleteTarget(inv);
+                            },
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))
@@ -386,6 +481,14 @@ export default function SalesPage() {
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {selected.withTax && (
+                  <GstFilingCell
+                    withTax={selected.withTax}
+                    gstFiled={selected.gstFiled}
+                    gstFiledMonth={selected.gstFiledMonth}
+                    onClick={() => setGstTarget(toGstTarget(selected))}
+                  />
+                )}
                 {selected.balanceDue > 0.005 && (
                   <button
                     type="button"
@@ -516,6 +619,12 @@ export default function SalesPage() {
       </ModalShell>
 
       <InvoicePrintModal invoice={printInvoice} onClose={() => setPrintInvoice(null)} />
+
+      <GstFilingModal
+        target={gstTarget}
+        onClose={() => setGstTarget(null)}
+        onSave={handleSaveGstFiling}
+      />
 
       {/* 24-Hour Delete & Reverse Confirmation Modal */}
       <ModalShell

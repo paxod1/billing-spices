@@ -389,7 +389,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-6 lg:p-7 max-w-[1800px] w-full mx-auto">{children}</main>
+        <main className="flex-1 min-w-0 p-6 lg:p-7 max-w-[1800px] w-full mx-auto">{children}</main>
       </div>
 
       {/* Global Modal-Driven Workflow Registry */}

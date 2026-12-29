@@ -184,12 +184,57 @@ router.put('/purchases/:id', async (req, res, next) => {
   }
 });
 
+const gstFilingSchema = z.object({
+  gstFiled: z.boolean(),
+  gstFiledMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format')
+    .nullable()
+    .optional(),
+});
+
+function resolveGstFilingUpdate(
+  invoiceDate: Date,
+  withTax: boolean,
+  parsed: z.infer<typeof gstFilingSchema>
+) {
+  if (!withTax) {
+    throw new Error('GST filing checklist is only available for With-Tax (GST) invoices.');
+  }
+  const fallbackMonth = `${invoiceDate.getUTCFullYear()}-${String(invoiceDate.getUTCMonth() + 1).padStart(2, '0')}`;
+  return {
+    gstFiled: parsed.gstFiled,
+    gstFiledMonth: parsed.gstFiled ? parsed.gstFiledMonth || fallbackMonth : null,
+  };
+}
+
 router.delete('/purchases/:id', async (req, res, next) => {
   try {
     const userId = getUserId(req);
     const id = Number(req.params.id);
     const result = await deletePurchaseInvoice(userId, id);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/purchases/:id/gst-filing', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const parsed = gstFilingSchema.parse(req.body);
+    const existing = await prisma.purchaseInvoice.findFirst({ where: { id, userId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Purchase invoice not found' });
+      return;
+    }
+    const data = resolveGstFilingUpdate(existing.invoiceDate, existing.withTax, parsed);
+    const updated = await prisma.purchaseInvoice.update({
+      where: { id },
+      data,
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }
@@ -365,6 +410,27 @@ router.delete('/sales/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     const result = await deleteSalesInvoice(userId, id);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/sales/:id/gst-filing', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const id = Number(req.params.id);
+    const parsed = gstFilingSchema.parse(req.body);
+    const existing = await prisma.salesInvoice.findFirst({ where: { id, userId } });
+    if (!existing) {
+      res.status(404).json({ error: 'Sales invoice not found' });
+      return;
+    }
+    const data = resolveGstFilingUpdate(existing.invoiceDate, existing.withTax, parsed);
+    const updated = await prisma.salesInvoice.update({
+      where: { id },
+      data,
+    });
+    res.json(updated);
   } catch (err) {
     next(err);
   }

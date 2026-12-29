@@ -143,6 +143,8 @@ model PurchaseInvoice {
   paidAmount      Float             @default(0)
   balanceDue      Float
   status          String            @default("UNPAID") // UNPAID | PARTIAL | PAID
+  gstFiled        Boolean           @default(false)
+  gstFiledMonth   String?           // YYYY-MM format e.g. "2026-12"
   notes           String?
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
@@ -209,6 +211,8 @@ model SalesInvoice {
   paidAmount      Float          @default(0)
   balanceDue      Float
   status          String         @default("UNPAID") // UNPAID | PARTIAL | PAID
+  gstFiled        Boolean        @default(false)
+  gstFiledMonth   String?        // YYYY-MM format e.g. "2026-12"
   notes           String?
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt

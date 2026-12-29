@@ -464,7 +464,7 @@ export function GstFiledSummaryPanel({
     gstFiledMonth: string;
   }) => Promise<void>;
 }) {
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [bulkOpen, setBulkOpen] = useState(false);
 
   const taxInvoices = useMemo(() => invoices.filter((i) => i.withTax), [invoices]);
@@ -569,7 +569,12 @@ export function GstFiledSummaryPanel({
 
   return (
     <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
-      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+      <div
+        onClick={() => setExpanded((v) => !v)}
+        className={`px-4 py-3 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2 cursor-pointer select-none hover:bg-slate-100/60 transition-colors ${
+          expanded ? 'border-b border-slate-200' : ''
+        }`}
+      >
         <div className="flex items-center gap-2 min-w-0">
           <FileCheck2 className="w-4 h-4 text-[#689D4B] shrink-0" />
           <div className="min-w-0">
@@ -584,7 +589,7 @@ export function GstFiledSummaryPanel({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
           {selectedFiledMonth !== 'ALL' && (
             <button
               type="button"
@@ -615,7 +620,7 @@ export function GstFiledSummaryPanel({
               </>
             ) : (
               <>
-                Show <ChevronDown className="w-3.5 h-3.5" />
+                View Turnover <ChevronDown className="w-3.5 h-3.5" />
               </>
             )}
           </button>

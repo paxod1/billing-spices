@@ -487,10 +487,19 @@ export function GstFiledSummaryPanel({
     };
   }, [expanded, kind, invoices]);
 
+  const salesList = useMemo(
+    () => (kind === 'SALE' ? invoices : counterpartInvoices),
+    [kind, invoices, counterpartInvoices]
+  );
+  const purchasesList = useMemo(
+    () => (kind === 'PURCHASE' ? invoices : counterpartInvoices),
+    [kind, invoices, counterpartInvoices]
+  );
+
   const yearOptions = useMemo(() => {
     const years = new Set<string>();
     years.add(String(new Date().getFullYear()));
-    for (const inv of invoices) {
+    for (const inv of [...invoices, ...counterpartInvoices]) {
       const m = inv.withTax && inv.gstFiled && inv.gstFiledMonth
         ? inv.gstFiledMonth
         : toMonthKey(inv.invoiceDate);
@@ -501,7 +510,7 @@ export function GstFiledSummaryPanel({
       { value: 'ALL', label: 'All Years' },
       ...sorted.map((y) => ({ value: y, label: `Year ${y}` })),
     ];
-  }, [invoices]);
+  }, [invoices, counterpartInvoices]);
 
   const [selectedYear, setSelectedYear] = useState<string>(() =>
     String(new Date().getFullYear())
@@ -533,6 +542,7 @@ export function GstFiledSummaryPanel({
     [taxInvoices]
   );
 
+  // Combined mode always uses Sales (Output) turnover & Output GST; Filed Only uses current page's ledger
   const yearStats = useMemo(() => {
     const sumList = (list: GstInvoiceLike[]) =>
       list.reduce(
@@ -545,7 +555,8 @@ export function GstFiledSummaryPanel({
         { count: 0, taxable: 0, gst: 0, total: 0 }
       );
 
-    const yrAll = invoices.filter((inv) => matchesYear(inv, true));
+    const baseSource = viewMode === 'COMBINED' ? salesList : invoices;
+    const yrAll = baseSource.filter((inv) => matchesYear(inv, inv.gstFiled));
     const yrTax = yrAll.filter((inv) => inv.withTax);
     const yrFiled = yrTax.filter((inv) => inv.gstFiled);
     const yrUnfiled = yrTax.filter((inv) => !inv.gstFiled);
@@ -558,7 +569,7 @@ export function GstFiledSummaryPanel({
       unfiled: sumList(yrUnfiled),
       noTax: sumList(yrNoTax),
     };
-  }, [invoices, selectedYear]);
+  }, [viewMode, salesList, invoices, selectedYear]);
 
   const monthlyRows = useMemo(() => {
     const map = new Map<
@@ -569,6 +580,12 @@ export function GstFiledSummaryPanel({
         count: number;
         filedCount: number;
         unfiledCount: number;
+        salesCount: number;
+        salesFiledCount: number;
+        salesUnfiledCount: number;
+        purchaseCount: number;
+        purchaseFiledCount: number;
+        purchaseUnfiledCount: number;
         taxableValue: number;
         cgst: number;
         sgst: number;
@@ -580,53 +597,115 @@ export function GstFiledSummaryPanel({
       }
     >();
 
-    const sourceList = viewMode === 'COMBINED' ? taxInvoices : filedInvoices;
+    const ensureRow = (key: string) => {
+      let existing = map.get(key);
+      if (!existing) {
+        existing = {
+          monthKey: key,
+          monthLabel: key === 'UNKNOWN' ? 'Unassigned Month' : formatMonthKeyLabel(key),
+          count: 0,
+          filedCount: 0,
+          unfiledCount: 0,
+          salesCount: 0,
+          salesFiledCount: 0,
+          salesUnfiledCount: 0,
+          purchaseCount: 0,
+          purchaseFiledCount: 0,
+          purchaseUnfiledCount: 0,
+          taxableValue: 0,
+          cgst: 0,
+          sgst: 0,
+          igst: 0,
+          totalGst: 0,
+          totalTurnover: 0,
+          filedTurnover: 0,
+          unfiledTurnover: 0,
+        };
+        map.set(key, existing);
+      }
+      return existing;
+    };
 
-    for (const inv of sourceList) {
-      const key =
-        inv.gstFiled && inv.gstFiledMonth
-          ? inv.gstFiledMonth
-          : toMonthKey(inv.invoiceDate) || 'UNKNOWN';
-      if (selectedYear !== 'ALL' && !key.startsWith(`${selectedYear}-`)) continue;
-      const existing = map.get(key) || {
-        monthKey: key,
-        monthLabel: key === 'UNKNOWN' ? 'Unassigned Month' : formatMonthKeyLabel(key),
-        count: 0,
-        filedCount: 0,
-        unfiledCount: 0,
-        taxableValue: 0,
-        cgst: 0,
-        sgst: 0,
-        igst: 0,
-        totalGst: 0,
-        totalTurnover: 0,
-        filedTurnover: 0,
-        unfiledTurnover: 0,
-      };
-      const halfTax = round2(inv.taxAmount / 2);
-      const otherHalf = round2(inv.taxAmount - halfTax);
-      existing.count += 1;
-      if (inv.gstFiled) {
-        existing.filedCount += 1;
-        existing.filedTurnover = round2(existing.filedTurnover + inv.totalAmount);
-      } else {
-        existing.unfiledCount += 1;
-        existing.unfiledTurnover = round2(existing.unfiledTurnover + inv.totalAmount);
+    if (viewMode === 'COMBINED') {
+      // Combined mode: Sales (Output) Turnover & Output GST, with aligned Sales vs Purchases bill counts
+      for (const inv of salesList.filter((i) => i.withTax)) {
+        const key =
+          inv.gstFiled && inv.gstFiledMonth
+            ? inv.gstFiledMonth
+            : toMonthKey(inv.invoiceDate) || 'UNKNOWN';
+        if (selectedYear !== 'ALL' && !key.startsWith(`${selectedYear}-`)) continue;
+        const row = ensureRow(key);
+        const halfTax = round2(inv.taxAmount / 2);
+        const otherHalf = round2(inv.taxAmount - halfTax);
+
+        row.count += 1;
+        row.salesCount += 1;
+        if (inv.gstFiled) {
+          row.filedCount += 1;
+          row.salesFiledCount += 1;
+          row.filedTurnover = round2(row.filedTurnover + inv.totalAmount);
+        } else {
+          row.unfiledCount += 1;
+          row.salesUnfiledCount += 1;
+          row.unfiledTurnover = round2(row.unfiledTurnover + inv.totalAmount);
+        }
+        row.taxableValue = round2(row.taxableValue + inv.subtotal);
+        if (inv.taxType === 'IGST') {
+          row.igst = round2(row.igst + inv.taxAmount);
+        } else {
+          row.cgst = round2(row.cgst + halfTax);
+          row.sgst = round2(row.sgst + otherHalf);
+        }
+        row.totalGst = round2(row.totalGst + inv.taxAmount);
+        row.totalTurnover = round2(row.totalTurnover + inv.totalAmount);
       }
-      existing.taxableValue = round2(existing.taxableValue + inv.subtotal);
-      if (inv.taxType === 'IGST') {
-        existing.igst = round2(existing.igst + inv.taxAmount);
-      } else {
-        existing.cgst = round2(existing.cgst + halfTax);
-        existing.sgst = round2(existing.sgst + otherHalf);
+
+      for (const inv of purchasesList.filter((i) => i.withTax)) {
+        const key =
+          inv.gstFiled && inv.gstFiledMonth
+            ? inv.gstFiledMonth
+            : toMonthKey(inv.invoiceDate) || 'UNKNOWN';
+        if (selectedYear !== 'ALL' && !key.startsWith(`${selectedYear}-`)) continue;
+        const row = ensureRow(key);
+        row.purchaseCount += 1;
+        if (inv.gstFiled) {
+          row.purchaseFiledCount += 1;
+        } else {
+          row.purchaseUnfiledCount += 1;
+        }
       }
-      existing.totalGst = round2(existing.totalGst + inv.taxAmount);
-      existing.totalTurnover = round2(existing.totalTurnover + inv.totalAmount);
-      map.set(key, existing);
+    } else {
+      for (const inv of filedInvoices) {
+        const key = inv.gstFiledMonth || toMonthKey(inv.invoiceDate) || 'UNKNOWN';
+        if (selectedYear !== 'ALL' && !key.startsWith(`${selectedYear}-`)) continue;
+        const row = ensureRow(key);
+        const halfTax = round2(inv.taxAmount / 2);
+        const otherHalf = round2(inv.taxAmount - halfTax);
+
+        row.count += 1;
+        row.filedCount += 1;
+        row.filedTurnover = round2(row.filedTurnover + inv.totalAmount);
+        if (kind === 'SALE') {
+          row.salesCount += 1;
+          row.salesFiledCount += 1;
+        } else {
+          row.purchaseCount += 1;
+          row.purchaseFiledCount += 1;
+        }
+        row.taxableValue = round2(row.taxableValue + inv.subtotal);
+        if (inv.taxType === 'IGST') {
+          row.igst = round2(row.igst + inv.taxAmount);
+        } else {
+          row.cgst = round2(row.cgst + halfTax);
+          row.sgst = round2(row.sgst + otherHalf);
+        }
+        row.totalGst = round2(row.totalGst + inv.taxAmount);
+        row.totalTurnover = round2(row.totalTurnover + inv.totalAmount);
+      }
     }
 
     return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
-  }, [taxInvoices, filedInvoices, selectedYear, viewMode]);
+  }, [viewMode, kind, salesList, purchasesList, filedInvoices, selectedYear]);
 
   const activeSummary = useMemo(() => {
     const targetRows =
@@ -638,6 +717,12 @@ export function GstFiledSummaryPanel({
         count: acc.count + r.count,
         filedCount: acc.filedCount + r.filedCount,
         unfiledCount: acc.unfiledCount + r.unfiledCount,
+        salesCount: acc.salesCount + r.salesCount,
+        salesFiledCount: acc.salesFiledCount + r.salesFiledCount,
+        salesUnfiledCount: acc.salesUnfiledCount + r.salesUnfiledCount,
+        purchaseCount: acc.purchaseCount + r.purchaseCount,
+        purchaseFiledCount: acc.purchaseFiledCount + r.purchaseFiledCount,
+        purchaseUnfiledCount: acc.purchaseUnfiledCount + r.purchaseUnfiledCount,
         taxableValue: round2(acc.taxableValue + r.taxableValue),
         cgst: round2(acc.cgst + r.cgst),
         sgst: round2(acc.sgst + r.sgst),
@@ -651,6 +736,12 @@ export function GstFiledSummaryPanel({
         count: 0,
         filedCount: 0,
         unfiledCount: 0,
+        salesCount: 0,
+        salesFiledCount: 0,
+        salesUnfiledCount: 0,
+        purchaseCount: 0,
+        purchaseFiledCount: 0,
+        purchaseUnfiledCount: 0,
         taxableValue: 0,
         cgst: 0,
         sgst: 0,
@@ -665,8 +756,6 @@ export function GstFiledSummaryPanel({
 
   // Net Output vs Input GST Reference (Filed Only, Unfiled Only & Combined Filed + Unfiled)
   const gstNetReference = useMemo(() => {
-    const salesList = kind === 'SALE' ? invoices : counterpartInvoices;
-    const purchasesList = kind === 'PURCHASE' ? invoices : counterpartInvoices;
 
     const calcPair = (filedFilter: boolean | 'ALL') => {
       const sRows = salesList.filter((i) => {
@@ -849,10 +938,15 @@ export function GstFiledSummaryPanel({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                  {yearHeading} Total Turnover Summary (Filed + Unfiled)
+                  {yearHeading}{' '}
+                  {viewMode === 'COMBINED'
+                    ? 'Sales (Output) Turnover Summary (Filed + Unfiled)'
+                    : `Total Turnover Summary (${kind === 'SALE' ? 'Sales' : 'Purchases'} Filed Only)`}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  Total {kind === 'SALE' ? 'sales' : 'purchase'} turnover for {yearHeading.toLowerCase()} combining filed and pending GST bills
+                  {viewMode === 'COMBINED'
+                    ? `Total sales (output) turnover and Output GST for ${yearHeading.toLowerCase()} across filed and pending GST bills`
+                    : `Filed ${kind === 'SALE' ? 'sales' : 'purchase'} turnover for ${yearHeading.toLowerCase()}`}
                 </div>
               </div>
               <div className="w-36">
@@ -877,19 +971,25 @@ export function GstFiledSummaryPanel({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
               <div className="min-w-0 p-3 rounded-xl bg-white border border-slate-300 overflow-hidden">
                 <div className="text-[11px] font-semibold text-slate-600 uppercase tracking-wide truncate">
-                  {yearHeading} GST Total (Filed + Unfiled)
+                  {viewMode === 'COMBINED'
+                    ? `${yearHeading} Sales GST Total (Filed + Unfiled)`
+                    : `${yearHeading} GST Total (Filed + Unfiled)`}
                 </div>
                 <div className="mt-1 text-base font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto">
                   {formatINR(yearStats.combinedTax.total)}
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                  {yearStats.combinedTax.count} tax bills • GST {formatINR(yearStats.combinedTax.gst)}
+                  {yearStats.combinedTax.count} tax bills •{' '}
+                  {viewMode === 'COMBINED' ? 'Output GST' : 'GST'}{' '}
+                  {formatINR(yearStats.combinedTax.gst)}
                 </div>
               </div>
 
               <div className="min-w-0 p-3 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] overflow-hidden">
                 <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
-                  {yearHeading} Filed Total
+                  {viewMode === 'COMBINED'
+                    ? `${yearHeading} Sales Filed Total`
+                    : `${yearHeading} Filed Total`}
                 </div>
                 <div className="mt-1 text-base font-bold text-[#375328] tabular-nums whitespace-nowrap overflow-x-auto">
                   {formatINR(yearStats.filed.total)}
@@ -901,19 +1001,25 @@ export function GstFiledSummaryPanel({
 
               <div className="min-w-0 p-3 rounded-xl bg-amber-50/50 border border-amber-200 overflow-hidden">
                 <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide truncate">
-                  {yearHeading} Unfiled Total
+                  {viewMode === 'COMBINED'
+                    ? `${yearHeading} Sales Unfiled Total`
+                    : `${yearHeading} Unfiled Total`}
                 </div>
                 <div className="mt-1 text-base font-bold text-amber-900 tabular-nums whitespace-nowrap overflow-x-auto">
                   {formatINR(yearStats.unfiled.total)}
                 </div>
                 <div className="text-[11px] text-amber-800/80 mt-0.5 truncate">
-                  {yearStats.unfiled.count} pending • GST {formatINR(yearStats.unfiled.gst)}
+                  {yearStats.unfiled.count} pending •{' '}
+                  {viewMode === 'COMBINED' ? 'Output GST' : 'GST'}{' '}
+                  {formatINR(yearStats.unfiled.gst)}
                 </div>
               </div>
 
               <div className="min-w-0 p-3 rounded-xl bg-sky-50/50 border border-sky-200 overflow-hidden">
                 <div className="text-[11px] font-semibold text-sky-700 uppercase tracking-wide truncate">
-                  {yearHeading} Total (Tax + Non-Tax)
+                  {viewMode === 'COMBINED'
+                    ? `${yearHeading} All Sales (Tax + Non-Tax)`
+                    : `${yearHeading} Total (Tax + Non-Tax)`}
                 </div>
                 <div className="mt-1 text-base font-bold text-sky-900 tabular-nums whitespace-nowrap overflow-x-auto">
                   {formatINR(yearStats.allBills.total)}
@@ -931,8 +1037,8 @@ export function GstFiledSummaryPanel({
               <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide truncate">
                 {viewMode === 'COMBINED'
                   ? selectedFiledMonth === 'ALL'
-                    ? `${yearHeading} Combined Taxable Value`
-                    : `${formatMonthKeyLabel(selectedFiledMonth)} Combined Taxable`
+                    ? `${yearHeading} Sales Taxable Value (Filed + Unfiled)`
+                    : `${formatMonthKeyLabel(selectedFiledMonth)} Sales Taxable Value`
                   : selectedFiledMonth === 'ALL'
                     ? `${yearHeading} Filed Taxable Value`
                     : `${formatMonthKeyLabel(selectedFiledMonth)} Taxable Value`}
@@ -942,7 +1048,7 @@ export function GstFiledSummaryPanel({
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 truncate">
                 {viewMode === 'COMBINED'
-                  ? `${activeSummary.filedCount} filed • ${activeSummary.unfiledCount} unfiled bill(s)`
+                  ? `${activeSummary.salesFiledCount} filed • ${activeSummary.salesUnfiledCount} unfiled sales (${activeSummary.purchaseCount} purchases)`
                   : `${activeSummary.count} filed bill(s) excl. GST`}
               </div>
             </div>
@@ -950,9 +1056,7 @@ export function GstFiledSummaryPanel({
             <div className="min-w-0 p-3 rounded-xl bg-white border border-slate-200 overflow-hidden">
               <div className="text-[11px] font-semibold text-sky-700 uppercase tracking-wide truncate">
                 {viewMode === 'COMBINED'
-                  ? kind === 'SALE'
-                    ? 'Total Output GST (Filed + Unfiled)'
-                    : 'Total Input GST (Filed + Unfiled)'
+                  ? 'Total Sales Output GST (Filed + Unfiled)'
                   : kind === 'SALE'
                     ? 'Output GST Filed'
                     : 'Input GST Filed'}
@@ -969,8 +1073,8 @@ export function GstFiledSummaryPanel({
               <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
                 {viewMode === 'COMBINED'
                   ? selectedFiledMonth === 'ALL'
-                    ? `${yearHeading} Combined Turnover (Incl. GST)`
-                    : `${formatMonthKeyLabel(selectedFiledMonth)} Combined Turnover`
+                    ? `${yearHeading} Sales Turnover (Incl. Output GST)`
+                    : `${formatMonthKeyLabel(selectedFiledMonth)} Sales Turnover`
                   : selectedFiledMonth === 'ALL'
                     ? `${yearHeading} Filed Turnover (Incl. GST)`
                     : `${formatMonthKeyLabel(selectedFiledMonth)} Filed Turnover`}
@@ -990,28 +1094,36 @@ export function GstFiledSummaryPanel({
           {monthlyRows.length > 0 ? (
             <div className="border border-slate-200 rounded-xl overflow-hidden w-full min-w-0">
               <div className="w-full overflow-x-auto">
-                <table className="w-full min-w-[820px] text-xs">
+                <table className="w-full min-w-[880px] text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
                       <th className="text-left px-4 py-2 font-semibold whitespace-nowrap">
                         {viewMode === 'COMBINED' ? 'Month' : 'Filed Month'}
                       </th>
                       <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">
-                        {viewMode === 'COMBINED' ? 'Bills (F / U)' : 'Bills Filed'}
+                        {viewMode === 'COMBINED' ? 'Bills (Sales / Pur.)' : 'Bills Filed'}
                       </th>
-                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Taxable Value</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">
+                        {viewMode === 'COMBINED' ? 'Sales Taxable Value' : 'Taxable Value'}
+                      </th>
                       <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">CGST</th>
                       <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">SGST</th>
                       <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">IGST</th>
-                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Total GST</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">
+                        {viewMode === 'COMBINED' ? 'Output GST' : 'Total GST'}
+                      </th>
                       <th className="text-right px-4 py-2 font-semibold whitespace-nowrap">
-                        {viewMode === 'COMBINED' ? 'Total Turnover' : 'Filed Turnover'}
+                        {viewMode === 'COMBINED' ? 'Sales Turnover' : 'Filed Turnover'}
                       </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {monthlyRows.map((row) => {
                       const active = selectedFiledMonth === row.monthKey;
+                      const totalFiledInMonth =
+                        row.salesFiledCount + row.purchaseFiledCount;
+                      const totalUnfiledInMonth =
+                        row.salesUnfiledCount + row.purchaseUnfiledCount;
                       return (
                         <tr
                           key={row.monthKey}
@@ -1026,7 +1138,7 @@ export function GstFiledSummaryPanel({
                               {row.monthLabel}
                               {viewMode === 'COMBINED' && (
                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[10px] font-medium">
-                                  {row.filedCount} filed • {row.unfiledCount} unfiled
+                                  {totalFiledInMonth} filed • {totalUnfiledInMonth} unfiled
                                 </span>
                               )}
                               {active && (
@@ -1039,9 +1151,13 @@ export function GstFiledSummaryPanel({
                           <td className="px-3 py-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
                             {viewMode === 'COMBINED' ? (
                               <span>
-                                {row.count}{' '}
-                                <span className="text-[10px] text-slate-400">
-                                  ({row.filedCount}F / {row.unfiledCount}U)
+                                <span className="font-semibold text-slate-800">
+                                  {row.salesCount} {row.salesCount === 1 ? 'sale' : 'sales'}
+                                </span>
+                                <span className="text-slate-400 mx-1">/</span>
+                                <span className="text-slate-600">
+                                  {row.purchaseCount}{' '}
+                                  {row.purchaseCount === 1 ? 'purchase' : 'purchases'}
                                 </span>
                               </span>
                             ) : (
@@ -1078,10 +1194,7 @@ export function GstFiledSummaryPanel({
                       <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
                         {viewMode === 'COMBINED' ? (
                           <span>
-                            {activeSummary.count}{' '}
-                            <span className="text-[10px] font-medium text-slate-500">
-                              ({activeSummary.filedCount}F / {activeSummary.unfiledCount}U)
-                            </span>
+                            {activeSummary.salesCount} sales / {activeSummary.purchaseCount} purchases
                           </span>
                         ) : (
                           activeSummary.count
@@ -1187,16 +1300,21 @@ export function GstFiledSummaryPanel({
                   </div>
 
                   <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800">
-                    <span>
-                      {gstNetReference.combined.netRaw >= 0
-                        ? 'Net GST to Pay (Total Output − Total Input Credit):'
-                        : 'Excess Input Credit (Total Input Credit − Total Output):'}
-                    </span>
-                    <span className="tabular-nums whitespace-nowrap text-sm">
-                      {gstNetReference.combined.netRaw >= 0
-                        ? formatINR(gstNetReference.combined.netPayable)
-                        : formatINR(gstNetReference.combined.itcSurplus)}
-                    </span>
+                    {gstNetReference.combined.netRaw >= 0 ? (
+                      <>
+                        <span>Net GST to Pay (Total Output − Total Input Credit):</span>
+                        <span className="tabular-nums whitespace-nowrap text-sm">
+                          {formatINR(gstNetReference.combined.netPayable)}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>Excess Input Credit Status (Not Payable):</span>
+                        <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold tabular-nums whitespace-nowrap">
+                          Credit Left (Carry Forward): {formatINR(gstNetReference.combined.itcSurplus)}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   {/* Clear Filed vs Unfiled & Credit Offset Breakdown Note */}
@@ -1204,12 +1322,9 @@ export function GstFiledSummaryPanel({
                     <div>
                       {gstNetReference.filed.itcSurplus > 0 ? (
                         <span>
-                          <strong>Filed Excess Credit:</strong>{' '}
-                          {formatINR(gstNetReference.filed.itcSurplus)} applied against{' '}
-                          <strong>Unfiled Net Tax:</strong>{' '}
-                          {formatINR(gstNetReference.unfiled.netPayable)}
+                          Filed Excess Credit ({formatINR(gstNetReference.filed.itcSurplus)}) applied against Unfiled Net Tax ({formatINR(gstNetReference.unfiled.netPayable)})
                           {gstNetReference.unfiled.itcSurplus > 0 &&
-                            ` (Unfiled Excess Credit: ${formatINR(gstNetReference.unfiled.itcSurplus)})`}
+                            ` • Unfiled Excess Credit: ${formatINR(gstNetReference.unfiled.itcSurplus)}`}
                         </span>
                       ) : (
                         <span>
@@ -1222,16 +1337,23 @@ export function GstFiledSummaryPanel({
                         </span>
                       )}
                     </div>
-                    <span className="font-semibold text-slate-800 tabular-nums whitespace-nowrap">
-                      Actual Cash Tax Remaining:{' '}
-                      {gstNetReference.combined.netRaw >= 0
-                        ? formatINR(
-                            gstNetReference.filed.itcSurplus > 0
-                              ? gstNetReference.combined.cashTaxRemainingAfterCredit
-                              : gstNetReference.unfiled.netPayable
-                          )
-                        : `${formatINR(0)} (Credit Left: ${formatINR(gstNetReference.combined.itcSurplus)})`}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2 tabular-nums whitespace-nowrap">
+                      <span className="font-semibold text-slate-800">
+                        Cash Tax Payable Now:{' '}
+                        {gstNetReference.combined.netRaw >= 0
+                          ? formatINR(
+                              gstNetReference.filed.itcSurplus > 0
+                                ? gstNetReference.combined.cashTaxRemainingAfterCredit
+                                : gstNetReference.unfiled.netPayable
+                            )
+                          : formatINR(0)}
+                      </span>
+                      {gstNetReference.combined.netRaw < 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                          Credit Left (Carry Forward): {formatINR(gstNetReference.combined.itcSurplus)}
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
 

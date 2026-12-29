@@ -10,10 +10,12 @@ import { Dropdown } from '@/components/ui/Dropdown';
 import { ActionMenu } from '@/components/ui/ActionMenu';
 import {
   formatGstMonthShort,
+  GstFiledSummaryPanel,
   GstFilingCell,
   GstFilingModal,
   GstFilingTarget,
   TaxAmountCell,
+  useGstFiledMonthOptions,
 } from '@/components/ui/GstFilingControl';
 import { ModalShell } from '@/components/ui/ModalShell';
 import { TablePagination, usePagination } from '@/components/ui/TablePagination';
@@ -78,6 +80,7 @@ export default function SalesPage() {
   const [invoices, setInvoices] = useState<SalesInvoice[]>([]);
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [taxFilter, setTaxFilter] = useState('ALL');
+  const [gstMonthFilter, setGstMonthFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [dateFilter, setDateFilter] = useState<DatePeriodState>(DEFAULT_DATE_PERIOD);
   const [loading, setLoading] = useState(true);
@@ -160,6 +163,29 @@ export default function SalesPage() {
     );
   };
 
+  const handleBulkGstFiling = async (payload: {
+    invoiceIds: number[];
+    gstFiled: boolean;
+    gstFiledMonth: string;
+  }) => {
+    const res = await apiPatch<{
+      updatedCount: number;
+      gstFiled: boolean;
+      gstFiledMonth: string | null;
+    }>('/api/sales/gst-filing/bulk', payload);
+    const idSet = new Set(payload.invoiceIds);
+    setInvoices((prev) =>
+      prev.map((row) =>
+        idSet.has(row.id)
+          ? { ...row, gstFiled: res.gstFiled, gstFiledMonth: res.gstFiledMonth }
+          : row
+      )
+    );
+    showToast(
+      `Marked ${res.updatedCount} sales invoice(s) GST Filed (${formatGstMonthShort(res.gstFiledMonth)})`
+    );
+  };
+
   const toGstTarget = (inv: SalesInvoice): GstFilingTarget => ({
     id: inv.id,
     invoiceNumber: inv.invoiceNumber,
@@ -175,6 +201,7 @@ export default function SalesPage() {
   });
 
   const monthOptions = useMonthOptions(useMemo(() => invoices.map((i) => i.invoiceDate), [invoices]));
+  const gstFiledMonthOptions = useGstFiledMonthOptions(invoices);
 
   const periodFiltered = useMemo(() => {
     return invoices.filter((inv) => matchesDatePeriod(inv.invoiceDate, dateFilter));
@@ -187,6 +214,12 @@ export default function SalesPage() {
       if (taxFilter === 'NO_TAX' && inv.withTax) return false;
       if (taxFilter === 'GST_FILED' && (!inv.withTax || !inv.gstFiled)) return false;
       if (taxFilter === 'GST_PENDING' && (!inv.withTax || inv.gstFiled)) return false;
+      if (
+        gstMonthFilter !== 'ALL' &&
+        (!inv.withTax || !inv.gstFiled || inv.gstFiledMonth !== gstMonthFilter)
+      ) {
+        return false;
+      }
       if (search.trim()) {
         const s = search.toLowerCase();
         return (
@@ -196,9 +229,9 @@ export default function SalesPage() {
       }
       return true;
     });
-  }, [periodFiltered, statusFilter, taxFilter, search]);
+  }, [periodFiltered, statusFilter, taxFilter, gstMonthFilter, search]);
 
-  const pagination = usePagination(filtered, 10, [statusFilter, taxFilter, search, dateFilter]);
+  const pagination = usePagination(filtered, 10, [statusFilter, taxFilter, gstMonthFilter, search, dateFilter]);
 
   const kpis = useMemo(() => {
     const totalSales = periodFiltered.reduce((s, i) => s + i.totalAmount, 0);
@@ -273,6 +306,15 @@ export default function SalesPage() {
         <KpiCard label="Total Invoices" value={String(kpis.count)} subtext="Tax & non-tax bills" />
       </div>
 
+      {/* GST Filed Monthly Turnover Summary */}
+      <GstFiledSummaryPanel
+        kind="SALE"
+        invoices={invoices}
+        selectedFiledMonth={gstMonthFilter}
+        onSelectFiledMonth={setGstMonthFilter}
+        onBulkFileMonth={handleBulkGstFiling}
+      />
+
       {/* Search & Filter Bar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
@@ -299,6 +341,16 @@ export default function SalesPage() {
             ]}
           />
         </div>
+        {gstFiledMonthOptions.length > 1 && (
+          <div className="w-44">
+            <Dropdown
+              value={gstMonthFilter}
+              onChange={setGstMonthFilter}
+              options={gstFiledMonthOptions}
+              placeholder="All Filed Months"
+            />
+          </div>
+        )}
         <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
           {['ALL', 'UNPAID', 'PARTIAL', 'PAID'].map((st) => (
             <button

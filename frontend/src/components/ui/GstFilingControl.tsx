@@ -1,11 +1,24 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, FileCheck2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronUp, FileCheck2, Layers } from 'lucide-react';
 import { Dropdown } from '@/components/ui/Dropdown';
 import { ModalShell } from '@/components/ui/ModalShell';
-import { toMonthKey } from '@/components/ui/DatePeriodFilter';
-import { formatDate, formatINR } from '@/lib/format';
+import { formatMonthKeyLabel, toMonthKey } from '@/components/ui/DatePeriodFilter';
+import { formatDate, formatINR, round2 } from '@/lib/format';
+
+export interface GstInvoiceLike {
+  id: number;
+  invoiceNumber: string;
+  invoiceDate: string;
+  withTax: boolean;
+  taxType: string;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  gstFiled: boolean;
+  gstFiledMonth?: string | null;
+}
 
 export interface GstFilingTarget {
   id: number;
@@ -250,5 +263,529 @@ export function GstFilingModal({
         </div>
       )}
     </ModalShell>
+  );
+}
+
+export function useGstFiledMonthOptions(invoices: GstInvoiceLike[]) {
+  return useMemo(() => {
+    const keys = new Set<string>();
+    for (const inv of invoices) {
+      if (inv.withTax && inv.gstFiled && inv.gstFiledMonth) {
+        keys.add(inv.gstFiledMonth);
+      }
+    }
+    const sorted = Array.from(keys).sort((a, b) => b.localeCompare(a));
+    return [
+      { value: 'ALL', label: 'All Filed Months' },
+      ...sorted.map((k) => ({ value: k, label: formatMonthKeyLabel(k) })),
+    ];
+  }, [invoices]);
+}
+
+function BulkGstFilingModal({
+  open,
+  kind,
+  pendingInvoices,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  kind: 'SALE' | 'PURCHASE';
+  pendingInvoices: GstInvoiceLike[];
+  onClose: () => void;
+  onSave: (payload: {
+    invoiceIds: number[];
+    gstFiled: boolean;
+    gstFiledMonth: string;
+  }) => Promise<void>;
+}) {
+  const currentMonth = toMonthKey(new Date()) || '';
+  const [sourceFilter, setSourceFilter] = useState('ALL_PENDING');
+  const [targetMonth, setTargetMonth] = useState(currentMonth);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const invoiceMonths = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const inv of pendingInvoices) {
+      const m = toMonthKey(inv.invoiceDate);
+      if (m) map.set(m, (map.get(m) || 0) + 1);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+  }, [pendingInvoices]);
+
+  useEffect(() => {
+    if (!open) return;
+    setSourceFilter(invoiceMonths.length === 1 ? invoiceMonths[0][0] : 'ALL_PENDING');
+    setTargetMonth(invoiceMonths[0]?.[0] || currentMonth);
+    setError(null);
+  }, [open, invoiceMonths, currentMonth]);
+
+  const matchingInvoices = useMemo(() => {
+    if (sourceFilter === 'ALL_PENDING') return pendingInvoices;
+    return pendingInvoices.filter((inv) => toMonthKey(inv.invoiceDate) === sourceFilter);
+  }, [pendingInvoices, sourceFilter]);
+
+  const previewTotals = useMemo(() => {
+    return matchingInvoices.reduce(
+      (acc, inv) => ({
+        taxable: round2(acc.taxable + inv.subtotal),
+        gst: round2(acc.gst + inv.taxAmount),
+        total: round2(acc.total + inv.totalAmount),
+      }),
+      { taxable: 0, gst: 0, total: 0 }
+    );
+  }, [matchingInvoices]);
+
+  const monthOptions = useMemo(
+    () => buildGstMonthOptions(invoiceMonths.map(([m]) => m)),
+    [invoiceMonths]
+  );
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (matchingInvoices.length === 0) {
+      setError('No pending GST invoices match the selected filter.');
+      return;
+    }
+    if (!targetMonth) {
+      setError('Please select the GST filing month.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await onSave({
+        invoiceIds: matchingInvoices.map((i) => i.id),
+        gstFiled: true,
+        gstFiledMonth: targetMonth,
+      });
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to mark invoices as GST filed');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={() => {
+        if (!saving) onClose();
+      }}
+      title={`Monthly GST Filing — ${kind === 'SALE' ? 'Sales' : 'Purchases'}`}
+      subtitle="Mark all pending With-Tax bills for a month as GST Filed in one click"
+      size="md"
+      loading={saving}
+      error={error}
+      submitLabel={`Mark ${matchingInvoices.length} Bill(s) as Filed`}
+      onSubmit={handleSubmit}
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            1. Pending Tax Invoices to File
+          </label>
+          <Dropdown
+            value={sourceFilter}
+            onChange={(val) => {
+              setSourceFilter(val);
+              if (val !== 'ALL_PENDING') setTargetMonth(val);
+            }}
+            options={[
+              {
+                value: 'ALL_PENDING',
+                label: `All Pending Tax Bills (${pendingInvoices.length})`,
+              },
+              ...invoiceMonths.map(([m, count]) => ({
+                value: m,
+                label: `${formatMonthKeyLabel(m)} Bills (${count} pending)`,
+              })),
+            ]}
+          />
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            2. GST Return / Filed Month *
+          </label>
+          <Dropdown
+            value={targetMonth}
+            onChange={setTargetMonth}
+            options={monthOptions}
+            searchable
+          />
+        </div>
+
+        <div className="p-3.5 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] text-xs space-y-1.5">
+          <div className="flex justify-between text-slate-700">
+            <span>Pending Tax Bills Selected:</span>
+            <span className="font-bold text-slate-900">{matchingInvoices.length} bill(s)</span>
+          </div>
+          <div className="flex justify-between text-slate-700">
+            <span>Taxable Turnover (Excl. GST):</span>
+            <span className="font-semibold tabular-nums whitespace-nowrap">
+              {formatINR(previewTotals.taxable)}
+            </span>
+          </div>
+          <div className="flex justify-between text-sky-800">
+            <span>{kind === 'SALE' ? 'Output GST:' : 'Input GST:'}</span>
+            <span className="font-semibold tabular-nums whitespace-nowrap">
+              {formatINR(previewTotals.gst)}
+            </span>
+          </div>
+          <div className="flex justify-between pt-1.5 border-t border-[#C9E2BA] font-bold text-[#43682F] text-sm">
+            <span>Total Filed Turnover:</span>
+            <span className="tabular-nums whitespace-nowrap">
+              {formatINR(previewTotals.total)}
+            </span>
+          </div>
+        </div>
+      </div>
+    </ModalShell>
+  );
+}
+
+export function GstFiledSummaryPanel({
+  kind,
+  invoices,
+  selectedFiledMonth,
+  onSelectFiledMonth,
+  onBulkFileMonth,
+}: {
+  kind: 'SALE' | 'PURCHASE';
+  invoices: GstInvoiceLike[];
+  selectedFiledMonth: string;
+  onSelectFiledMonth: (month: string) => void;
+  onBulkFileMonth?: (payload: {
+    invoiceIds: number[];
+    gstFiled: boolean;
+    gstFiledMonth: string;
+  }) => Promise<void>;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const taxInvoices = useMemo(() => invoices.filter((i) => i.withTax), [invoices]);
+  const filedInvoices = useMemo(
+    () => taxInvoices.filter((i) => i.gstFiled),
+    [taxInvoices]
+  );
+  const pendingInvoices = useMemo(
+    () => taxInvoices.filter((i) => !i.gstFiled),
+    [taxInvoices]
+  );
+
+  const monthlyRows = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        monthKey: string;
+        monthLabel: string;
+        count: number;
+        taxableValue: number;
+        cgst: number;
+        sgst: number;
+        igst: number;
+        totalGst: number;
+        totalTurnover: number;
+      }
+    >();
+
+    for (const inv of filedInvoices) {
+      const key = inv.gstFiledMonth || toMonthKey(inv.invoiceDate) || 'UNKNOWN';
+      const existing = map.get(key) || {
+        monthKey: key,
+        monthLabel: key === 'UNKNOWN' ? 'Unassigned Month' : formatMonthKeyLabel(key),
+        count: 0,
+        taxableValue: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalGst: 0,
+        totalTurnover: 0,
+      };
+      const halfTax = round2(inv.taxAmount / 2);
+      const otherHalf = round2(inv.taxAmount - halfTax);
+      existing.count += 1;
+      existing.taxableValue = round2(existing.taxableValue + inv.subtotal);
+      if (inv.taxType === 'IGST') {
+        existing.igst = round2(existing.igst + inv.taxAmount);
+      } else {
+        existing.cgst = round2(existing.cgst + halfTax);
+        existing.sgst = round2(existing.sgst + otherHalf);
+      }
+      existing.totalGst = round2(existing.totalGst + inv.taxAmount);
+      existing.totalTurnover = round2(existing.totalTurnover + inv.totalAmount);
+      map.set(key, existing);
+    }
+
+    return Array.from(map.values()).sort((a, b) => b.monthKey.localeCompare(a.monthKey));
+  }, [filedInvoices]);
+
+  const activeSummary = useMemo(() => {
+    const targetRows =
+      selectedFiledMonth !== 'ALL'
+        ? monthlyRows.filter((r) => r.monthKey === selectedFiledMonth)
+        : monthlyRows;
+    return targetRows.reduce(
+      (acc, r) => ({
+        count: acc.count + r.count,
+        taxableValue: round2(acc.taxableValue + r.taxableValue),
+        cgst: round2(acc.cgst + r.cgst),
+        sgst: round2(acc.sgst + r.sgst),
+        igst: round2(acc.igst + r.igst),
+        totalGst: round2(acc.totalGst + r.totalGst),
+        totalTurnover: round2(acc.totalTurnover + r.totalTurnover),
+      }),
+      {
+        count: 0,
+        taxableValue: 0,
+        cgst: 0,
+        sgst: 0,
+        igst: 0,
+        totalGst: 0,
+        totalTurnover: 0,
+      }
+    );
+  }, [monthlyRows, selectedFiledMonth]);
+
+  const pendingSummary = useMemo(() => {
+    return pendingInvoices.reduce(
+      (acc, inv) => ({
+        count: acc.count + 1,
+        taxableValue: round2(acc.taxableValue + inv.subtotal),
+        totalGst: round2(acc.totalGst + inv.taxAmount),
+        totalTurnover: round2(acc.totalTurnover + inv.totalAmount),
+      }),
+      { count: 0, taxableValue: 0, totalGst: 0, totalTurnover: 0 }
+    );
+  }, [pendingInvoices]);
+
+  if (taxInvoices.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
+      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <FileCheck2 className="w-4 h-4 text-[#689D4B] shrink-0" />
+          <div className="min-w-0">
+            <h2 className="text-xs font-bold text-slate-900 uppercase tracking-wide">
+              GST Filed Monthly Turnover ({kind === 'SALE' ? 'Sales' : 'Purchases'})
+            </h2>
+            <p className="text-[11px] text-slate-500">
+              {selectedFiledMonth === 'ALL'
+                ? `${filedInvoices.length} filed bill(s) across ${monthlyRows.length} month(s) • ${pendingInvoices.length} tax bill(s) pending`
+                : `Showing GST Filed total for ${formatMonthKeyLabel(selectedFiledMonth)}`}
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {selectedFiledMonth !== 'ALL' && (
+            <button
+              type="button"
+              onClick={() => onSelectFiledMonth('ALL')}
+              className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-50"
+            >
+              Show All Filed Months
+            </button>
+          )}
+          {pendingInvoices.length > 0 && onBulkFileMonth && (
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold bg-[#689D4B] hover:bg-[#55843B] text-white rounded-lg shadow-2xs"
+            >
+              <Layers className="w-3.5 h-3.5" />
+              File Monthly GST ({pendingInvoices.length})
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-white border border-slate-200 rounded-lg text-slate-600 hover:text-slate-900"
+          >
+            {expanded ? (
+              <>
+                Hide <ChevronUp className="w-3.5 h-3.5" />
+              </>
+            ) : (
+              <>
+                Show <ChevronDown className="w-3.5 h-3.5" />
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {expanded && (
+        <div className="p-4 space-y-4">
+          {/* 4 GST Turnover Summary Boxes */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className="min-w-0 p-3 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] overflow-hidden">
+              <div className="text-[11px] font-semibold text-[#43682F] uppercase tracking-wide truncate">
+                GST Filed Turnover (Incl. Tax)
+              </div>
+              <div className="mt-1 text-base font-bold text-[#375328] tabular-nums whitespace-nowrap overflow-x-auto">
+                {formatINR(activeSummary.totalTurnover)}
+              </div>
+              <div className="text-[11px] text-[#43682F]/80 mt-0.5 truncate">
+                {activeSummary.count} filed bill(s)
+              </div>
+            </div>
+
+            <div className="min-w-0 p-3 rounded-xl bg-slate-50 border border-slate-200 overflow-hidden">
+              <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide truncate">
+                Taxable Value (Excl. Tax)
+              </div>
+              <div className="mt-1 text-base font-bold text-slate-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                {formatINR(activeSummary.taxableValue)}
+              </div>
+              <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                Base turnover before GST
+              </div>
+            </div>
+
+            <div className="min-w-0 p-3 rounded-xl bg-sky-50/50 border border-sky-200 overflow-hidden">
+              <div className="text-[11px] font-semibold text-sky-700 uppercase tracking-wide truncate">
+                {kind === 'SALE' ? 'Output GST Filed' : 'Input GST Filed'}
+              </div>
+              <div className="mt-1 text-base font-bold text-sky-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                {formatINR(activeSummary.totalGst)}
+              </div>
+              <div className="text-[11px] text-sky-700/80 mt-0.5 truncate">
+                CGST {formatINR(activeSummary.cgst)} • SGST {formatINR(activeSummary.sgst)}
+              </div>
+            </div>
+
+            <div className="min-w-0 p-3 rounded-xl bg-amber-50/50 border border-amber-200 overflow-hidden">
+              <div className="text-[11px] font-semibold text-amber-800 uppercase tracking-wide truncate">
+                Unfiled Tax Bills Pending
+              </div>
+              <div className="mt-1 text-base font-bold text-amber-900 tabular-nums whitespace-nowrap overflow-x-auto">
+                {formatINR(pendingSummary.totalTurnover)}
+              </div>
+              <div className="text-[11px] text-amber-800/80 mt-0.5 truncate">
+                {pendingSummary.count} tax bill(s) awaiting filing
+              </div>
+            </div>
+          </div>
+
+          {/* Month-by-Month GST Filed Breakdown Table */}
+          {monthlyRows.length > 0 ? (
+            <div className="border border-slate-200 rounded-xl overflow-hidden w-full min-w-0">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full min-w-[820px] text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                    <tr>
+                      <th className="text-left px-4 py-2 font-semibold whitespace-nowrap">Filed Month</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Bills Filed</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Taxable Value</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">CGST</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">SGST</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">IGST</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Total GST</th>
+                      <th className="text-right px-4 py-2 font-semibold whitespace-nowrap">Filed Turnover</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {monthlyRows.map((row) => {
+                      const active = selectedFiledMonth === row.monthKey;
+                      return (
+                        <tr
+                          key={row.monthKey}
+                          onClick={() => onSelectFiledMonth(active ? 'ALL' : row.monthKey)}
+                          className={`cursor-pointer transition-colors ${
+                            active ? 'bg-[#F4F9F1]' : 'hover:bg-slate-50/80'
+                          }`}
+                          title="Click to filter invoices by this GST filed month"
+                        >
+                          <td className="px-4 py-2 font-semibold text-slate-900 whitespace-nowrap">
+                            <span className="inline-flex items-center gap-1.5">
+                              {row.monthLabel}
+                              {active && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#689D4B] text-white text-[10px]">
+                                  Filtered
+                                </span>
+                              )}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                            {row.count}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-medium text-slate-800 whitespace-nowrap">
+                            {formatINR(row.taxableValue)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatINR(row.cgst)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatINR(row.sgst)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-600 whitespace-nowrap">
+                            {formatINR(row.igst)}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums font-semibold text-sky-700 whitespace-nowrap">
+                            {formatINR(row.totalGst)}
+                          </td>
+                          <td className="px-4 py-2 text-right tabular-nums font-bold text-[#43682F] whitespace-nowrap">
+                            {formatINR(row.totalTurnover)}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                  <tfoot className="bg-slate-50 border-t border-slate-200 font-bold text-slate-900">
+                    <tr>
+                      <td className="px-4 py-2 whitespace-nowrap">Total Filed</td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {activeSummary.count}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {formatINR(activeSummary.taxableValue)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {formatINR(activeSummary.cgst)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {formatINR(activeSummary.sgst)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                        {formatINR(activeSummary.igst)}
+                      </td>
+                      <td className="px-3 py-2 text-right tabular-nums text-sky-800 whitespace-nowrap">
+                        {formatINR(activeSummary.totalGst)}
+                      </td>
+                      <td className="px-4 py-2 text-right tabular-nums text-[#43682F] whitespace-nowrap">
+                        {formatINR(activeSummary.totalTurnover)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="p-4 rounded-xl border border-dashed border-slate-200 text-center text-xs text-slate-500">
+              No With-Tax bills have been marked GST Filed yet. Tick the checkbox in the{' '}
+              <strong>GST Filed?</strong> column or click <strong>File Monthly GST</strong> above.
+            </div>
+          )}
+        </div>
+      )}
+
+      {onBulkFileMonth && (
+        <BulkGstFilingModal
+          open={bulkOpen}
+          kind={kind}
+          pendingInvoices={pendingInvoices}
+          onClose={() => setBulkOpen(false)}
+          onSave={onBulkFileMonth}
+        />
+      )}
+    </div>
   );
 }

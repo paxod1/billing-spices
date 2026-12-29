@@ -219,6 +219,42 @@ router.delete('/purchases/:id', async (req, res, next) => {
   }
 });
 
+const bulkGstFilingSchema = z.object({
+  invoiceIds: z.array(z.number().int().positive()).min(1),
+  gstFiled: z.boolean(),
+  gstFiledMonth: z
+    .string()
+    .regex(/^\d{4}-\d{2}$/, 'Month must be in YYYY-MM format')
+    .nullable()
+    .optional(),
+});
+
+router.patch('/purchases/gst-filing/bulk', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const parsed = bulkGstFilingSchema.parse(req.body);
+    const now = new Date();
+    const fallbackMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    const targetMonth = parsed.gstFiled ? parsed.gstFiledMonth || fallbackMonth : null;
+
+    const result = await prisma.purchaseInvoice.updateMany({
+      where: {
+        id: { in: parsed.invoiceIds },
+        userId,
+        withTax: true,
+        isInternalSort: false,
+      },
+      data: {
+        gstFiled: parsed.gstFiled,
+        gstFiledMonth: targetMonth,
+      },
+    });
+    res.json({ updatedCount: result.count, gstFiled: parsed.gstFiled, gstFiledMonth: targetMonth });
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.patch('/purchases/:id/gst-filing', async (req, res, next) => {
   try {
     const userId = getUserId(req);
@@ -410,6 +446,31 @@ router.delete('/sales/:id', async (req, res, next) => {
     const id = Number(req.params.id);
     const result = await deleteSalesInvoice(userId, id);
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/sales/gst-filing/bulk', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const parsed = bulkGstFilingSchema.parse(req.body);
+    const now = new Date();
+    const fallbackMonth = `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, '0')}`;
+    const targetMonth = parsed.gstFiled ? parsed.gstFiledMonth || fallbackMonth : null;
+
+    const result = await prisma.salesInvoice.updateMany({
+      where: {
+        id: { in: parsed.invoiceIds },
+        userId,
+        withTax: true,
+      },
+      data: {
+        gstFiled: parsed.gstFiled,
+        gstFiledMonth: targetMonth,
+      },
+    });
+    res.json({ updatedCount: result.count, gstFiled: parsed.gstFiled, gstFiledMonth: targetMonth });
   } catch (err) {
     next(err);
   }

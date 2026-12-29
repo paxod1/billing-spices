@@ -48,6 +48,12 @@ if (Test-Path -LiteralPath $NodeExe) {
 
 Write-Host ('Node.js ready: ' + (& node -v)) -ForegroundColor Cyan
 
+# 1b. Stop any currently running instance for this brand before updating packages/Prisma
+$StopScript = Join-Path $PSScriptRoot 'stop-desktop.ps1'
+if (Test-Path -LiteralPath $StopScript) {
+  & powershell -NoProfile -ExecutionPolicy Bypass -File $StopScript -Brand $Brand 2>$null | Out-Null
+}
+
 # 2. Install root, backend & frontend dependencies
 Write-Host '[2/3] Installing application dependencies (preserve any existing data)...' -ForegroundColor Yellow
 Push-Location $RepoDir

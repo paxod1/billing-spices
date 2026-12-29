@@ -299,6 +299,12 @@ try {
 
   if ($needDbSync) {
     Write-LaunchLog "Syncing Desktop SQLite DB at $DbFile (isNew=$dbIsNew, gen=$needPrismaGen)..."
+    if (-not $dbIsNew) {
+      $backupDir = Join-Path $DataDir 'backups'
+      if (!(Test-Path -LiteralPath $backupDir)) { New-Item -ItemType Directory -Path $backupDir -Force | Out-Null }
+      $stamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
+      Copy-Item -LiteralPath $DbFile -Destination (Join-Path $backupDir "backup_$stamp.db") -Force -ErrorAction SilentlyContinue
+    }
     if ($needPrismaGen) {
       Stop-DesktopService -Port $ApiPort -PidFile $ApiPidFile
       $codeUpdated = $true

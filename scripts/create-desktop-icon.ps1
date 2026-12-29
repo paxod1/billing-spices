@@ -1,4 +1,4 @@
-param(
+﻿param(
   [string]$Brand = 'isra',
   [string]$CompanyName = '',
   [string]$Address = '',
@@ -127,7 +127,13 @@ if (!(Test-Path -LiteralPath $BackendEnv)) {
 }
 
 $PrismaSchemaCopy = Join-Path $BackendDir 'node_modules\.prisma\client\schema.prisma'
-if (!(Test-Path -LiteralPath $PrismaSchemaCopy)) {
+$CurSchemaHash = if (Test-Path -LiteralPath (Join-Path $BackendDir 'prisma\schema.prisma')) {
+  (Get-FileHash (Join-Path $BackendDir 'prisma\schema.prisma') -Algorithm SHA256).Hash
+} else { '' }
+$ClientSchemaHash = if (Test-Path -LiteralPath $PrismaSchemaCopy) {
+  (Get-FileHash $PrismaSchemaCopy -Algorithm SHA256).Hash
+} else { '' }
+if (!(Test-Path -LiteralPath $PrismaSchemaCopy) -or ($CurSchemaHash -ne $ClientSchemaHash)) {
   Push-Location $BackendDir
   try {
     cmd /c "npx prisma generate"
@@ -159,27 +165,37 @@ if (-not $needInitSeed) {
   }
 }
 
-if ($needInitSeed) {
-  $prevDbEnv = $env:DATABASE_URL
-  $env:DATABASE_URL = $DbUrl
-  $env:BRAND_NAME = $BrandPayload.companyName
-  $env:BRAND_TAGLINE = $BrandPayload.tagline
-  $env:BRAND_SUBTAGLINE = $BrandPayload.subTagline
-  $env:BRAND_ADDRESS = $BrandPayload.address
-  $env:BRAND_PHONE = $BrandPayload.phone
-  $env:BRAND_EMAIL = $BrandPayload.email
-  $env:BRAND_GSTIN = $BrandPayload.gstin
-  Push-Location $BackendDir
-  try {
-    cmd /c "npx prisma db push --skip-generate" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "prisma db push failed with exit code $LASTEXITCODE" }
+# Always backup existing DB before schema sync, and run non-destructive prisma db push
+if ((Test-Path -LiteralPath $DbFile) -and ((Get-Item -LiteralPath $DbFile).Length -gt 0)) {
+  $BackupDir = Join-Path $DataDir 'backups'
+  if (!(Test-Path -LiteralPath $BackupDir)) {
+    New-Item -ItemType Directory -Path $BackupDir -Force | Out-Null
+  }
+  $Stamp = (Get-Date).ToString('yyyyMMdd_HHmmss')
+  Copy-Item -LiteralPath $DbFile -Destination (Join-Path $BackupDir "backup_$Stamp.db") -Force -ErrorAction SilentlyContinue
+}
+
+$prevDbEnv = $env:DATABASE_URL
+$env:DATABASE_URL = $DbUrl
+$env:BRAND_NAME = $BrandPayload.companyName
+$env:BRAND_TAGLINE = $BrandPayload.tagline
+$env:BRAND_SUBTAGLINE = $BrandPayload.subTagline
+$env:BRAND_ADDRESS = $BrandPayload.address
+$env:BRAND_PHONE = $BrandPayload.phone
+$env:BRAND_EMAIL = $BrandPayload.email
+$env:BRAND_GSTIN = $BrandPayload.gstin
+Push-Location $BackendDir
+try {
+  cmd /c "npx prisma db push --skip-generate" | Out-Null
+  if ($LASTEXITCODE -ne 0) { throw "prisma db push failed with exit code $LASTEXITCODE" }
+  if ($needInitSeed) {
     cmd /c "npx tsx prisma/seed.ts" | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "prisma seed failed with exit code $LASTEXITCODE" }
-  } finally {
-    Pop-Location
-    $env:DATABASE_URL = $prevDbEnv
-    Remove-Item Env:\BRAND_NAME, Env:\BRAND_TAGLINE, Env:\BRAND_SUBTAGLINE, Env:\BRAND_ADDRESS, Env:\BRAND_PHONE, Env:\BRAND_EMAIL, Env:\BRAND_GSTIN -ErrorAction SilentlyContinue
   }
+} finally {
+  Pop-Location
+  $env:DATABASE_URL = $prevDbEnv
+  Remove-Item Env:\BRAND_NAME, Env:\BRAND_TAGLINE, Env:\BRAND_SUBTAGLINE, Env:\BRAND_ADDRESS, Env:\BRAND_PHONE, Env:\BRAND_EMAIL, Env:\BRAND_GSTIN -ErrorAction SilentlyContinue
 }
 
 # Save initial launcher state so double-clicking Desktop icon launches immediately

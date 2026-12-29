@@ -318,9 +318,9 @@ export async function getDashboardSummary(userId: number) {
     b.drawings = round2(b.drawings + d.amount);
   }
 
-  const chartSeries = Array.from(monthBuckets.values())
-    .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .slice(-6);
+  const chartSeries = Array.from(monthBuckets.values()).sort((a, b) =>
+    a.monthKey.localeCompare(b.monthKey)
+  );
 
   return {
     kpis: {

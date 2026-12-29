@@ -38,9 +38,9 @@ export default function DashboardChart({ data }: { data: DashboardChartPoint[] }
           contentStyle={{ fontSize: 12, borderRadius: 8, borderColor: '#E2E8F0' }}
         />
         <Legend wrapperStyle={{ fontSize: 11 }} />
-        <Bar dataKey="sales" name="Sales Revenue" fill="#689D4B" radius={[4, 4, 0, 0]} />
-        <Bar dataKey="profit" name="Net Profit" fill="#0F172A" radius={[4, 4, 0, 0]} />
-        <Bar dataKey="expenses" name="Operating Exp." fill="#F59E0B" radius={[4, 4, 0, 0]} />
+        <Bar dataKey="sales" name="Sales Revenue" fill="#689D4B" radius={[4, 4, 0, 0]} maxBarSize={56} />
+        <Bar dataKey="profit" name="Net Profit" fill="#0F172A" radius={[4, 4, 0, 0]} maxBarSize={56} />
+        <Bar dataKey="expenses" name="Operating Exp." fill="#F59E0B" radius={[4, 4, 0, 0]} maxBarSize={56} />
       </BarChart>
     </ResponsiveContainer>
   );

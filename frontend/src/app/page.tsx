@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import {
@@ -10,6 +10,8 @@ import {
   ArrowUpRight,
   TrendingUp,
   Plus,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { apiGet } from '@/lib/api';
 
@@ -90,11 +92,35 @@ interface DashboardData {
   needsOpeningCashSetup: boolean;
 }
 
+function getCurrentMonthKey(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function shiftMonthKey(monthKey: string, delta: number): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1 + delta, 1);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatMonthKeyShort(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, 1);
+  return dt.toLocaleDateString('en-IN', { month: 'short', year: '2-digit' });
+}
+
+function formatMonthKeyFull(monthKey: string): string {
+  const [y, m] = monthKey.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, 1);
+  return dt.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' });
+}
+
 export default function DashboardPage() {
   const { refreshTick, openModal, company, brand, showToast } = useApp();
   const brandName = company?.companyName || brand.companyName;
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedChartMonth, setSelectedChartMonth] = useState<string>(() => getCurrentMonthKey());
 
   useEffect(() => {
     apiGet<DashboardData>('/api/dashboard')
@@ -104,6 +130,28 @@ export default function DashboardPage() {
       })
       .finally(() => setLoading(false));
   }, [refreshTick, showToast]);
+
+  const currentMonthKey = getCurrentMonthKey();
+
+  const maxChartMonthKey = useMemo(() => {
+    const keys = (data?.chartSeries || []).map((p) => p.monthKey);
+    return keys.reduce((max, k) => (k > max ? k : max), currentMonthKey);
+  }, [data?.chartSeries, currentMonthKey]);
+
+  const activeChartPoint = useMemo(() => {
+    const match = (data?.chartSeries || []).find((p) => p.monthKey === selectedChartMonth);
+    if (match) return match;
+    return {
+      monthKey: selectedChartMonth,
+      label: formatMonthKeyShort(selectedChartMonth),
+      sales: 0,
+      expenses: 0,
+      profit: 0,
+      drawings: 0,
+    };
+  }, [data?.chartSeries, selectedChartMonth]);
+
+  const canGoNextMonth = selectedChartMonth < maxChartMonthKey;
 
   if (loading && !data) {
     return (
@@ -203,12 +251,41 @@ export default function DashboardPage() {
       {/* Chart + Low Stock Alerts */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
         <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between mb-3">
-            <div>
-              <h2 className="text-sm font-semibold text-slate-900">
-                Monthly Sales, Expenses & Net Profit
-              </h2>
-              <p className="text-xs text-slate-500">Accrual double-entry performance (₹)</p>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-3">
+              <div className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 p-0.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSelectedChartMonth((m) => shiftMonthKey(m, -1))}
+                  title="Previous Month"
+                  aria-label="Previous Month"
+                  className="p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+                <span className="px-2 text-xs font-semibold text-slate-800 whitespace-nowrap tabular-nums min-w-[92px] text-center">
+                  {formatMonthKeyFull(selectedChartMonth)}
+                </span>
+                <button
+                  type="button"
+                  disabled={!canGoNextMonth}
+                  onClick={() => setSelectedChartMonth((m) => shiftMonthKey(m, 1))}
+                  title="Next Month"
+                  aria-label="Next Month"
+                  className="p-1.5 rounded-md text-slate-600 hover:text-slate-900 hover:bg-white transition-colors disabled:opacity-35 disabled:pointer-events-none"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">
+                  Monthly Sales, Expenses &amp; Net Profit
+                </h2>
+                <p className="text-xs text-slate-500 tabular-nums">
+                  {formatMonthKeyFull(selectedChartMonth)}: Sales {formatINR(activeChartPoint.sales)} • Profit{' '}
+                  {formatINR(activeChartPoint.profit)} • Expenses {formatINR(activeChartPoint.expenses)}
+                </p>
+              </div>
             </div>
             <Link
               href="/expenses"
@@ -218,13 +295,7 @@ export default function DashboardPage() {
             </Link>
           </div>
           <div className="h-64 w-full">
-            {data?.chartSeries && data.chartSeries.length > 0 ? (
-              <DashboardChart data={data.chartSeries} />
-            ) : (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                Record sales or expenses to view monthly analytics.
-              </div>
-            )}
+            <DashboardChart data={[activeChartPoint]} />
           </div>
         </div>
 

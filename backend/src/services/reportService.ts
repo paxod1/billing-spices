@@ -1,27 +1,4 @@
-Work on the `billing-spices-main` project in the workspace.
-
-### STRICT GIT RULE (NO AUTO-PUSH / NO AUTO-COMMIT)
-- Do NOT run `git push`, `git commit`, or any Git remote/branch mutation commands.
-- Leave all edits as local working-tree changes so I can review, test, and push manually.
-- At the end, output a clear **Created & Modified Changes Summary** (exact file paths, what changed in each file, backend/frontend math fixes, and any manual verification steps).
-
-### 1. Growth Chart Fix (Single-Line Primary Growth + Accurate Data)
-In `frontend/src/components/charts/DashboardChart.tsx`, `frontend/src/components/charts/AnalyticsChart.tsx`, and `frontend/src/app/page.tsx` (backed by `backend/src/services/reportService.ts` and `backend/src/routes/reportRoutes.ts`):
-- Replace the cluttered multi-line overlap in **Company Growth & Drawings Trend Line** with a **single primary growth line** by default (e.g., `Sales Revenue` or `Net Profit`), plus a compact series toggle (`Revenue`, `Net Profit`, `Operating Exp.`, `Owner Drawings`) so one line clearly communicates company growth at a glance.
-- Keep `Operating Exp.` and `Owner Drawings` as optional toggleable/dashed overlay series (or in the tooltip/breakdown) rather than flat overlapping lines along `₹0`.
-- Fix month bucketing and negative-value scaling so months with zero activity don't distort curves, and tooltips display exact INR formatting (`format.ts`), month label, and `Filed + Unfiled` context where applicable.
-
-### 2. Dashboard UI Redesign & Data Accuracy
-Redesign `frontend/src/app/page.tsx` (and coordinate with `AppShell.tsx`, `globals.css`, and `GstFilingControl.tsx` where needed):
-- Use a crisp, high-readability spice-trading executive layout: clean white surfaces (`#ffffff`) with restrained botanical green accents (`#689D4B` / `#556B2F`), clear KPI hierarchy, and scannable spacing.
-- Ensure every dashboard KPI, stock summary, profit/loss figure, and GST callout pulls from a single consistent source of truth (`reportService.ts` / `salesService.ts` / `purchaseService.ts` / `inventoryService.ts` / `cashService.ts`):
-  - Separate **Sales Output GST**, **Purchase Input GST Credit**, **Net GST Payable / Excess ITC Carry-Forward**, and **Stock Valuation** so users never confuse GST credit with cash owed or profit.
-  - Keep `Filed Only` vs `Filed + Unfiled` consistency aligned with `GstFilingControl.tsx`.
-
-### 3. Final Output Required
-- Exact list of **created and modified files**
-- Brief explanation of the **data/calculation fixes**
-- Exact local build/typecheck commands to run before my manual `git add` / `git commit` / `git push`import { prisma } from '../lib/prisma';
+import { prisma } from '../lib/prisma';
 import { ACCOUNT_CODES, round2 } from '../utils/accounting';
 
 export async function getJournalEntries(
@@ -222,6 +199,7 @@ export async function getDashboardSummary(userId: number) {
     pendingPurchases,
     recentJournals,
     salesInvoices,
+    allPurchases,
     expenses,
     drawings,
     stockLossLines,
@@ -245,7 +223,28 @@ export async function getDashboardSummary(userId: number) {
     }),
     prisma.salesInvoice.findMany({
       where: { userId },
-      select: { invoiceDate: true, subtotal: true, totalAmount: true, totalCogs: true },
+      select: {
+        invoiceDate: true,
+        subtotal: true,
+        taxAmount: true,
+        totalAmount: true,
+        totalCogs: true,
+        withTax: true,
+        taxType: true,
+        gstFiled: true,
+      },
+    }),
+    prisma.purchaseInvoice.findMany({
+      where: { userId, isInternalSort: false },
+      select: {
+        invoiceDate: true,
+        subtotal: true,
+        taxAmount: true,
+        totalAmount: true,
+        withTax: true,
+        taxType: true,
+        gstFiled: true,
+      },
     }),
     prisma.expense.findMany({ where: { userId }, select: { date: true, amount: true } }),
     prisma.ownerDrawing.findMany({ where: { userId }, select: { date: true, amount: true } }),
@@ -345,6 +344,121 @@ export async function getDashboardSummary(userId: number) {
     a.monthKey.localeCompare(b.monthKey)
   );
 
+  // Daily breakdown per month for Current Month / single-month growth trend
+  const dailyBuckets = new Map<
+    string,
+    {
+      dayKey: string;
+      monthKey: string;
+      label: string;
+      sales: number;
+      expenses: number;
+      profit: number;
+      drawings: number;
+    }
+  >();
+
+  const touchDay = (dt: Date) => {
+    const d = new Date(dt);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const monthKey = `${y}-${m}`;
+    const dayKey = `${monthKey}-${day}`;
+    if (!dailyBuckets.has(dayKey)) {
+      dailyBuckets.set(dayKey, {
+        dayKey,
+        monthKey,
+        label: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        sales: 0,
+        expenses: 0,
+        profit: 0,
+        drawings: 0,
+      });
+    }
+    return dailyBuckets.get(dayKey)!;
+  };
+
+  for (const s of salesInvoices) {
+    const db = touchDay(s.invoiceDate);
+    db.sales = round2(db.sales + s.subtotal);
+    db.profit = round2(db.profit + s.subtotal - s.totalCogs);
+  }
+  for (const e of expenses) {
+    const db = touchDay(e.date);
+    db.expenses = round2(db.expenses + e.amount);
+    db.profit = round2(db.profit - e.amount);
+  }
+  for (const sl of stockLossLines) {
+    const amt = round2(sl.debit - sl.credit);
+    const db = touchDay(sl.journalEntry.date);
+    db.expenses = round2(db.expenses + amt);
+    db.profit = round2(db.profit - amt);
+  }
+  for (const d of drawings) {
+    const db = touchDay(d.date);
+    db.drawings = round2(db.drawings + d.amount);
+  }
+
+  const dailySeries = Array.from(dailyBuckets.values()).sort((a, b) =>
+    a.dayKey.localeCompare(b.dayKey)
+  );
+
+  // Filed + Unfiled GST Estimate & ITC Summary
+  const taxSales = salesInvoices.filter((s) => s.withTax);
+  const taxPurchases = allPurchases.filter((p) => p.withTax);
+
+  const totalSalesGst = round2(taxSales.reduce((sum, s) => sum + s.taxAmount, 0));
+  const totalPurchaseGst = round2(taxPurchases.reduce((sum, p) => sum + p.taxAmount, 0));
+  const filedSalesGst = round2(
+    taxSales.filter((s) => s.gstFiled).reduce((sum, s) => sum + s.taxAmount, 0)
+  );
+  const filedPurchaseGst = round2(
+    taxPurchases.filter((p) => p.gstFiled).reduce((sum, p) => sum + p.taxAmount, 0)
+  );
+  const outputCgst = round2(
+    taxSales.reduce((sum, s) => sum + (s.taxType === 'IGST' ? 0 : round2(s.taxAmount / 2)), 0)
+  );
+  const outputSgst = round2(
+    taxSales.reduce(
+      (sum, s) => sum + (s.taxType === 'IGST' ? 0 : round2(s.taxAmount - round2(s.taxAmount / 2))),
+      0
+    )
+  );
+  const outputIgst = round2(
+    taxSales.reduce((sum, s) => sum + (s.taxType === 'IGST' ? s.taxAmount : 0), 0)
+  );
+  const netGstRaw = round2(totalSalesGst - totalPurchaseGst);
+
+  const gstMonthMap = new Map<
+    string,
+    { monthKey: string; salesGst: number; purchaseGst: number; salesCount: number; purchaseCount: number }
+  >();
+  const touchGstMonth = (dt: Date) => {
+    const d = new Date(dt);
+    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    if (!gstMonthMap.has(key)) {
+      gstMonthMap.set(key, {
+        monthKey: key,
+        salesGst: 0,
+        purchaseGst: 0,
+        salesCount: 0,
+        purchaseCount: 0,
+      });
+    }
+    return gstMonthMap.get(key)!;
+  };
+  for (const s of taxSales) {
+    const gm = touchGstMonth(s.invoiceDate);
+    gm.salesGst = round2(gm.salesGst + s.taxAmount);
+    gm.salesCount += 1;
+  }
+  for (const p of taxPurchases) {
+    const gm = touchGstMonth(p.invoiceDate);
+    gm.purchaseGst = round2(gm.purchaseGst + p.taxAmount);
+    gm.purchaseCount += 1;
+  }
+
   return {
     kpis: {
       cashInHand,
@@ -365,6 +479,31 @@ export async function getDashboardSummary(userId: number) {
     pendingPayables: pendingPurchases.slice(0, 5),
     recentJournals,
     chartSeries,
+    dailySeries,
+    gstOverview: {
+      totalSalesGst,
+      totalPurchaseGst,
+      filedSalesGst,
+      filedPurchaseGst,
+      unfiledSalesGst: round2(totalSalesGst - filedSalesGst),
+      unfiledPurchaseGst: round2(totalPurchaseGst - filedPurchaseGst),
+      outputCgst,
+      outputSgst,
+      outputIgst,
+      salesCount: taxSales.length,
+      purchaseCount: taxPurchases.length,
+      netRaw: netGstRaw,
+      netPayable: round2(Math.max(0, netGstRaw)),
+      excessCredit: round2(Math.max(0, -netGstRaw)),
+      monthly: Array.from(gstMonthMap.values()).map((m) => {
+        const diff = round2(m.salesGst - m.purchaseGst);
+        return {
+          ...m,
+          netPayable: round2(Math.max(0, diff)),
+          excessCredit: round2(Math.max(0, -diff)),
+        };
+      }),
+    },
     needsOpeningCashSetup: totalCash === 0 && recentJournals.length === 0,
   };
 }

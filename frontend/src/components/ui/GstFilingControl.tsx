@@ -1232,85 +1232,85 @@ export function GstFiledSummaryPanel({
           )}
 
           {/* Muted Reference-Only Strip: Output GST (Sales) - Input GST Credit (Purchases) */}
-          <div className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-3.5 text-xs text-slate-600 space-y-2.5">
+          <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-4 text-sm text-slate-700 space-y-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[11px] font-semibold text-slate-600">
+              <div className="text-sm font-bold text-slate-800">
                 Input GST vs Output GST Estimate ({yearHeading} •{' '}
                 {viewMode === 'COMBINED' ? 'Filed + Unfiled Combined' : 'Filed Only'})
               </div>
-              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-500 text-[10px] font-medium">
+              <span className="px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-xs font-medium">
                 For Reference Only
               </span>
             </div>
 
             {viewMode === 'COMBINED' ? (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 {/* Combined Net GST Payable Card */}
-                <div className="min-w-0 p-3.5 rounded-lg bg-white/90 border border-slate-200/90 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                <div className="min-w-0 p-4 rounded-xl bg-white border border-slate-200 space-y-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm font-bold text-slate-800">
                     <span>Combined Net GST to Pay (Filed + Unfiled)</span>
-                    <span className="text-slate-400 font-normal">
+                    <span className="text-xs text-slate-500 font-medium">
                       {gstNetReference.combined.salesCount} sales /{' '}
                       {gstNetReference.combined.purchaseCount} purchases
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-[11px]">
-                    <div className="space-y-1">
-                      <div className="flex justify-between gap-2 text-slate-500">
-                        <span>Total Sales Output GST (Filed + Unfiled):</span>
-                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-3 rounded-lg bg-slate-50/70 border border-slate-200/80 space-y-2">
+                      <div className="flex justify-between gap-3 text-xs sm:text-sm font-semibold text-slate-800">
+                        <span>Total Sales Output GST (Filed + Unfiled)</span>
+                        <span className="tabular-nums whitespace-nowrap text-slate-900">
                           {formatINR(gstNetReference.combined.outputGst)}
                         </span>
                       </div>
-                      <div className="flex justify-between gap-2 text-slate-400 pl-2">
-                        <span>• Already Filed Sales Output GST ({gstNetReference.filed.salesCount}):</span>
-                        <span className="tabular-nums whitespace-nowrap">
+                      <div className="flex justify-between gap-3 text-xs text-slate-600">
+                        <span>• Already Filed Output GST ({gstNetReference.filed.salesCount})</span>
+                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
                           {formatINR(gstNetReference.filed.outputGst)}
                         </span>
                       </div>
-                      <div className="flex justify-between gap-2 text-slate-400 pl-2">
-                        <span>• Unfiled / Pending Sales Output GST ({gstNetReference.unfiled.salesCount}):</span>
-                        <span className="tabular-nums whitespace-nowrap">
+                      <div className="flex justify-between gap-3 text-xs text-slate-600">
+                        <span>• Unfiled / Pending Output GST ({gstNetReference.unfiled.salesCount})</span>
+                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
                           {formatINR(gstNetReference.unfiled.outputGst)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <div className="flex justify-between gap-2 text-slate-500">
-                        <span>Less: Total Purchase Input GST Credit (Filed + Unfiled):</span>
-                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
+                    <div className="p-3 rounded-lg bg-slate-50/70 border border-slate-200/80 space-y-2">
+                      <div className="flex justify-between gap-3 text-xs sm:text-sm font-semibold text-slate-800">
+                        <span>Less: Purchase Input GST Credit</span>
+                        <span className="tabular-nums whitespace-nowrap text-slate-900">
                           {formatINR(gstNetReference.combined.inputGst)}
                         </span>
                       </div>
-                      <div className="flex justify-between gap-2 text-slate-400 pl-2">
-                        <span>• Filed Purchase Input GST ({gstNetReference.filed.purchaseCount}):</span>
-                        <span className="tabular-nums whitespace-nowrap">
+                      <div className="flex justify-between gap-3 text-xs text-slate-600">
+                        <span>• Filed Purchase Input GST ({gstNetReference.filed.purchaseCount})</span>
+                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
                           {formatINR(gstNetReference.filed.inputGst)}
                         </span>
                       </div>
-                      <div className="flex justify-between gap-2 text-slate-400 pl-2">
-                        <span>• Unfiled Purchase Input GST ({gstNetReference.unfiled.purchaseCount}):</span>
-                        <span className="tabular-nums whitespace-nowrap">
+                      <div className="flex justify-between gap-3 text-xs text-slate-600">
+                        <span>• Unfiled Purchase Input GST ({gstNetReference.unfiled.purchaseCount})</span>
+                        <span className="tabular-nums whitespace-nowrap font-medium text-slate-800">
                           {formatINR(gstNetReference.unfiled.inputGst)}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800">
+                  <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm font-bold text-slate-900">
                     {gstNetReference.combined.netRaw >= 0 ? (
                       <>
-                        <span>Net GST to Pay (Total Output − Total Input Credit):</span>
-                        <span className="tabular-nums whitespace-nowrap text-sm">
+                        <span>Net GST to Pay (Total Output − Total Input Credit)</span>
+                        <span className="tabular-nums whitespace-nowrap text-base text-slate-900">
                           {formatINR(gstNetReference.combined.netPayable)}
                         </span>
                       </>
                     ) : (
                       <>
-                        <span>Excess Input Credit Status (Not Payable):</span>
-                        <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold tabular-nums whitespace-nowrap">
+                        <span>Excess Input Credit Status (Not Payable)</span>
+                        <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm sm:text-base tabular-nums whitespace-nowrap">
                           Credit Left (Carry Forward): {formatINR(gstNetReference.combined.itcSurplus)}
                         </span>
                       </>
@@ -1318,8 +1318,8 @@ export function GstFiledSummaryPanel({
                   </div>
 
                   {/* Clear Filed vs Unfiled & Credit Offset Breakdown Note */}
-                  <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                  <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 flex flex-wrap items-center justify-between gap-3">
+                    <div className="leading-relaxed">
                       {gstNetReference.filed.itcSurplus > 0 ? (
                         <span>
                           Filed Excess Credit ({formatINR(gstNetReference.filed.itcSurplus)}) applied against Unfiled Net Tax ({formatINR(gstNetReference.unfiled.netPayable)})
@@ -1337,8 +1337,8 @@ export function GstFiledSummaryPanel({
                         </span>
                       )}
                     </div>
-                    <div className="flex flex-wrap items-center gap-2 tabular-nums whitespace-nowrap">
-                      <span className="font-semibold text-slate-800">
+                    <div className="flex flex-wrap items-center gap-2.5 tabular-nums whitespace-nowrap">
+                      <span className="font-bold text-slate-900">
                         Cash Tax Payable Now:{' '}
                         {gstNetReference.combined.netRaw >= 0
                           ? formatINR(
@@ -1349,7 +1349,7 @@ export function GstFiledSummaryPanel({
                           : formatINR(0)}
                       </span>
                       {gstNetReference.combined.netRaw < 0 && (
-                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                        <span className="px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-xs">
                           Credit Left (Carry Forward): {formatINR(gstNetReference.combined.itcSurplus)}
                         </span>
                       )}
@@ -1358,17 +1358,17 @@ export function GstFiledSummaryPanel({
                 </div>
 
                 {/* Side-by-Side Unfiled vs Filed Reference Cards */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  <div className="min-w-0 p-3 rounded-lg bg-white/80 border border-slate-200/80 space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                  <div className="min-w-0 p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-slate-800">
                       <span>Unfiled / Pending Split</span>
-                      <span className="text-slate-400 font-normal">
+                      <span className="text-xs text-slate-500 font-normal">
                         {gstNetReference.unfiled.salesCount} sale / {gstNetReference.unfiled.purchaseCount} purchase
                       </span>
                     </div>
-                    <div className="flex justify-between gap-2 text-[11px] text-slate-500">
-                      <span>Unfiled Output − Unfiled Input:</span>
-                      <span className="tabular-nums whitespace-nowrap font-medium text-slate-700">
+                    <div className="flex justify-between gap-3 text-xs sm:text-sm text-slate-600">
+                      <span>Unfiled Output − Unfiled Input</span>
+                      <span className="tabular-nums whitespace-nowrap font-bold text-slate-900">
                         {gstNetReference.unfiled.netRaw >= 0
                           ? `${formatINR(gstNetReference.unfiled.netPayable)} payable`
                           : `${formatINR(gstNetReference.unfiled.itcSurplus)} ITC credit`}
@@ -1376,16 +1376,16 @@ export function GstFiledSummaryPanel({
                     </div>
                   </div>
 
-                  <div className="min-w-0 p-3 rounded-lg bg-white/80 border border-slate-200/80 space-y-1">
-                    <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+                  <div className="min-w-0 p-3.5 rounded-xl bg-white border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-slate-800">
                       <span>Already Filed Split</span>
-                      <span className="text-slate-400 font-normal">
+                      <span className="text-xs text-slate-500 font-normal">
                         {gstNetReference.filed.salesCount} sale / {gstNetReference.filed.purchaseCount} purchase
                       </span>
                     </div>
-                    <div className="flex justify-between gap-2 text-[11px] text-slate-500">
-                      <span>Filed Output − Filed Input:</span>
-                      <span className="tabular-nums whitespace-nowrap font-medium text-slate-700">
+                    <div className="flex justify-between gap-3 text-xs sm:text-sm text-slate-600">
+                      <span>Filed Output − Filed Input</span>
+                      <span className="tabular-nums whitespace-nowrap font-bold text-slate-900">
                         {gstNetReference.filed.netRaw >= 0
                           ? `${formatINR(gstNetReference.filed.netPayable)} net filed`
                           : `${formatINR(gstNetReference.filed.itcSurplus)} excess credit`}
@@ -1396,43 +1396,49 @@ export function GstFiledSummaryPanel({
               </div>
             ) : (
               /* Filed Only Net GST Summary */
-              <div className="min-w-0 p-3 rounded-lg bg-white/80 border border-slate-200/80 space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700">
+              <div className="min-w-0 p-4 rounded-xl bg-white border border-slate-200 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 text-sm font-bold text-slate-800">
                   <span>Filed Docs — Net GST Summary</span>
-                  <span className="text-slate-400 font-normal">
+                  <span className="text-xs text-slate-500 font-medium">
                     {gstNetReference.filed.salesCount} sale / {gstNetReference.filed.purchaseCount} purchase
                   </span>
                 </div>
-                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
-                  <span>Filed Sales Output GST:</span>
-                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                <div className="flex justify-between gap-3 text-xs sm:text-sm text-slate-600">
+                  <span>Filed Sales Output GST</span>
+                  <span className="tabular-nums whitespace-nowrap font-semibold text-slate-900">
                     {formatINR(gstNetReference.filed.outputGst)}
                   </span>
                 </div>
-                <div className="flex justify-between gap-2 text-[11px] text-slate-500">
-                  <span>Less: Filed Purchase Input GST Credit:</span>
-                  <span className="tabular-nums whitespace-nowrap text-slate-700">
+                <div className="flex justify-between gap-3 text-xs sm:text-sm text-slate-600">
+                  <span>Less: Filed Purchase Input GST Credit</span>
+                  <span className="tabular-nums whitespace-nowrap font-semibold text-slate-900">
                     {formatINR(gstNetReference.filed.inputGst)}
                   </span>
                 </div>
                 {gstNetReference.filed.salesProfit !== null && (
-                  <div className="flex justify-between gap-2 text-[11px] text-slate-400">
-                    <span>Profit Margin on Filed Tax Sales:</span>
-                    <span className="tabular-nums whitespace-nowrap">
+                  <div className="flex justify-between gap-3 text-xs text-slate-500">
+                    <span>Profit Margin on Filed Tax Sales</span>
+                    <span className="tabular-nums whitespace-nowrap font-medium text-slate-700">
                       {formatINR(gstNetReference.filed.salesProfit)}
                     </span>
                   </div>
                 )}
-                <div className="pt-1.5 border-t border-slate-200/80 flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-800">
-                  <span>Net Filed GST (Output − Input):</span>
-                  <span className="tabular-nums whitespace-nowrap">
-                    {formatINR(gstNetReference.filed.netPayable)}
-                    {gstNetReference.filed.itcSurplus > 0 && (
-                      <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                        (Excess Input Credit: {formatINR(gstNetReference.filed.itcSurplus)})
+                <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3 text-sm font-bold text-slate-900">
+                  {gstNetReference.filed.itcSurplus > 0 ? (
+                    <>
+                      <span>Net Filed GST (Cash Tax Payable: {formatINR(0)})</span>
+                      <span className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-sm tabular-nums whitespace-nowrap">
+                        Credit Left (Carry Forward): {formatINR(gstNetReference.filed.itcSurplus)}
                       </span>
-                    )}
-                  </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>Net Filed GST (Output − Input)</span>
+                      <span className="tabular-nums whitespace-nowrap text-base text-slate-900">
+                        {formatINR(gstNetReference.filed.netPayable)}
+                      </span>
+                    </>
+                  )}
                 </div>
               </div>
             )}

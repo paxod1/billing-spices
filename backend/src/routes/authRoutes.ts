@@ -71,11 +71,11 @@ router.post('/auth/login', async (req, res, next) => {
       role: user.role,
     });
 
+    // Session-only cookie (no maxAge) so browser exit does not persist login
     res.cookie(SESSION_COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
       path: '/',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
     });
 
     res.json({

@@ -171,14 +171,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [showToast]);
 
-  // Fetch active brand identity & verify existing session on startup
+  // Fetch active brand identity & verify existing session (require re-login when reopened after closing)
   useEffect(() => {
+    const TAB_SESSION_KEY = 'isra_erp_tab_active';
+    const hasTabSession =
+      typeof window !== 'undefined' && window.sessionStorage.getItem(TAB_SESSION_KEY) === '1';
+
     apiGet<BrandInfo>('/api/brand')
       .then(setBrand)
       .catch(() => {});
+
+    if (!hasTabSession) {
+      apiPost('/api/auth/logout', {})
+        .catch(() => {})
+        .finally(() => {
+          setUser(null);
+          setAuthLoading(false);
+        });
+      return;
+    }
+
     apiGet<{ user: AuthUser }>('/api/auth/me')
       .then((res) => setUser(res.user))
-      .catch(() => setUser(null))
+      .catch(() => {
+        if (typeof window !== 'undefined') {
+          window.sessionStorage.removeItem(TAB_SESSION_KEY);
+        }
+        setUser(null);
+      })
       .finally(() => setAuthLoading(false));
   }, []);
 
@@ -215,6 +235,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         password,
         ...(username?.trim() ? { username: username.trim() } : {}),
       });
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.setItem('isra_erp_tab_active', '1');
+      }
       setUser(res.user);
       setRefreshTick((t) => t + 1);
       showToast(`Welcome back, ${res.user.name}`);
@@ -223,6 +246,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.removeItem('isra_erp_tab_active');
+    }
     try {
       await apiPost('/api/auth/logout', {});
     } catch {

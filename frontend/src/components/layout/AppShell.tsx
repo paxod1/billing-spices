@@ -404,7 +404,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <ExpenseModal />
       <OwnerDrawingModal />
       <PhoneCalculator open={calcOpen} onClose={() => setCalcOpen(false)} />
-      <AIChatModal open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
+      <AIChatModal key={user.id} open={aiChatOpen} onClose={() => setAiChatOpen(false)} />
     </div>
   );
 }

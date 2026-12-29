@@ -36,6 +36,8 @@ interface AssistantApiResponse {
   language: 'en' | 'ml';
   intent: string;
   periodLabel: string;
+  workspaceRole?: string;
+  workspaceLabel?: string;
   reply: string;
   speechText: string;
   highlights: AssistantHighlight[];
@@ -196,9 +198,28 @@ function splitIntoSpeechChunks(text: string): string[] {
   return chunks;
 }
 
+function buildWelcomeMessage(brandName: string, panelLabel: string): ChatMessage {
+  return {
+    id: 'welcome',
+    role: 'assistant',
+    language: 'en',
+    text: `Hi! I'm Nihal, your Senior Accounts & Operations Assistant for ${brandName} (${panelLabel}).\nAll answers here use ONLY ${panelLabel} data:\n• Supplier & Customer Funds, Advances, and Pending Dues\n• Total Sales, Purchases, Dates, Quantities & Customer Details\n• Spice Inventory Stock & Average Rates\n• Expenses, Partner Drawings with Reasons, Profit & Loss, Cash & Capital, Trial Balance & Journal.\n\nമലയാളത്തിലും ഇംഗ്ലീഷിലും ടൈപ്പ് ചെയ്യുകയോ മൈക്ക് അമർത്തി സംസാരിക്കുകയോ ചെയ്യാം.`,
+    speechText: `Hi, I am Nihal, your accounts assistant for ${brandName} ${panelLabel}. Ask me in English or Malayalam about customer and supplier funds, pending payments, total sales, stock average rates, partner drawings, or monthly profit.`,
+    suggestions: [
+      'Give me full month-wise business report',
+      'Customer & Supplier funds and pending dues',
+      'Show stock quantity & average rates',
+      'പാർട്ണർ വിത്ഡ്രോവലും കാരണവും കാണിക്കൂ',
+    ],
+    timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+  };
+}
+
 export function AIChatModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { brand, company, showToast } = useApp();
+  const { brand, company, user, refreshTick, showToast } = useApp();
   const brandName = company?.companyName || brand.companyName;
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const panelLabel = isSuperAdmin ? 'Super Admin Panel' : 'Admin Panel';
 
   const [preferredLang, setPreferredLang] = useState<PreferredLanguage>('auto');
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
@@ -209,29 +230,27 @@ export function AIChatModal({ open, onClose }: { open: boolean; onClose: () => v
   const [listeningLang, setListeningLang] = useState<'en' | 'ml' | null>(null);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
 
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      language: 'en',
-      text: `Hi! I'm Nihal, your Senior Accounts & Operations Assistant at ${brandName}.\nJust ask me naturally—or select any month/menu above—for:\n• Supplier & Customer Funds, Advances, and Pending Dues\n• Total Sales, Purchases, Dates, Quantities & Customer Details\n• Spice Inventory Stock & Average Rates\n• Expenses, Partner Drawings with Reasons, Profit & Loss, Cash & Capital, Trial Balance & Journal.\n\nമലയാളത്തിലും ഇംഗ്ലീഷിലും ടൈപ്പ് ചെയ്യുകയോ മൈക്ക് അമർത്തി സംസാരിക്കുകയോ ചെയ്യാം.`,
-      speechText: `Hi, I am Nihal, your accounts assistant at ${brandName}. Ask me in English or Malayalam about customer and supplier funds, pending payments, total sales, stock average rates, partner drawings, or monthly profit.`,
-      suggestions: [
-        'Give me full month-wise business report',
-        'Customer & Supplier funds and pending dues',
-        'Show stock quantity & average rates',
-        'പാർട്ണർ വിത്ഡ്രോവലും കാരണവും കാണിക്കൂ',
-      ],
-      timestamp: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
-    },
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+    buildWelcomeMessage(brandName, panelLabel),
   ]);
 
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const scrollBottomRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
+  // Reset AI chat context whenever active workspace user changes
   useEffect(() => {
-    if (!open) return;
+    stopSpeaking();
+    stopListening();
+    setSelectedMonth('ALL');
+    setMonths([]);
+    setInput('');
+    setMessages([buildWelcomeMessage(brandName, panelLabel)]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    if (!open || !user) return;
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.getVoices();
     }
@@ -247,7 +266,7 @@ export function AIChatModal({ open, onClose }: { open: boolean; onClose: () => v
     window.addEventListener('keydown', onKeyDown);
     setTimeout(() => inputRef.current?.focus(), 60);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, onClose]);
+  }, [open, onClose, user?.id, refreshTick, user]);
 
   useEffect(() => {
     scrollBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -341,6 +360,11 @@ export function AIChatModal({ open, onClose }: { open: boolean; onClose: () => v
         language: effectiveLang,
         month: selectedMonth,
       });
+
+      if (res.workspaceRole && user?.role && res.workspaceRole !== user.role) {
+        showToast('Session workspace mismatch detected. Please re-login cleanly.', 'error');
+        return;
+      }
 
       const botId = `a-${Date.now()}`;
       const botMsg: ChatMessage = {
@@ -475,16 +499,25 @@ export function AIChatModal({ open, onClose }: { open: boolean; onClose: () => v
               />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base font-bold text-slate-900">
                   Nihal — {brandName} Accounts Assistant
                 </h2>
+                <span
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                    isSuperAdmin
+                      ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                      : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                  }`}
+                >
+                  {isSuperAdmin ? 'Super Admin Data Only' : 'Admin Data Only'}
+                </span>
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#F4F9F1] text-[#43682F] border border-[#C9E2BA]">
                   Online • English &amp; മലയാളം
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                Live access to All Menus: Funds, Pending, Sales, Purchases, Stock Avg Rates, Expenses, Drawings &amp; Reports
+                Isolated to {panelLabel}: Funds, Pending, Sales, Purchases, Stock Avg Rates, Expenses, Drawings &amp; Reports
               </p>
             </div>
           </div>

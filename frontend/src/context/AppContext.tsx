@@ -3,7 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CheckCircle2, AlertCircle, X } from 'lucide-react';
-import { apiGet, apiPost } from '@/lib/api';
+import { apiGet, apiPost, TAB_TOKEN_STORAGE_KEY } from '@/lib/api';
 
 export type ActiveModalType =
   | null
@@ -171,23 +171,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     };
   }, [showToast]);
 
-  // Fetch active brand identity & verify existing session (require re-login when reopened after closing)
+  // Fetch active brand identity & verify existing per-tab session (require re-login when reopened after closing)
   useEffect(() => {
     const TAB_SESSION_KEY = 'isra_erp_tab_active';
     const hasTabSession =
-      typeof window !== 'undefined' && window.sessionStorage.getItem(TAB_SESSION_KEY) === '1';
+      typeof window !== 'undefined' &&
+      window.sessionStorage.getItem(TAB_SESSION_KEY) === '1' &&
+      Boolean(window.sessionStorage.getItem(TAB_TOKEN_STORAGE_KEY));
 
     apiGet<BrandInfo>('/api/brand')
       .then(setBrand)
       .catch(() => {});
 
     if (!hasTabSession) {
-      apiPost('/api/auth/logout', {})
-        .catch(() => {})
-        .finally(() => {
-          setUser(null);
-          setAuthLoading(false);
-        });
+      if (typeof window !== 'undefined') {
+        window.sessionStorage.removeItem(TAB_SESSION_KEY);
+        window.sessionStorage.removeItem(TAB_TOKEN_STORAGE_KEY);
+      }
+      setUser(null);
+      setAuthLoading(false);
       return;
     }
 
@@ -196,6 +198,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .catch(() => {
         if (typeof window !== 'undefined') {
           window.sessionStorage.removeItem(TAB_SESSION_KEY);
+          window.sessionStorage.removeItem(TAB_TOKEN_STORAGE_KEY);
         }
         setUser(null);
       })
@@ -231,12 +234,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(
     async (password: string, username?: string) => {
-      const res = await apiPost<{ user: AuthUser }>('/api/auth/login', {
+      const res = await apiPost<{ user: AuthUser; token?: string }>('/api/auth/login', {
         password,
         ...(username?.trim() ? { username: username.trim() } : {}),
       });
       if (typeof window !== 'undefined') {
         window.sessionStorage.setItem('isra_erp_tab_active', '1');
+        if (res.token) {
+          window.sessionStorage.setItem(TAB_TOKEN_STORAGE_KEY, res.token);
+        }
       }
       setUser(res.user);
       setRefreshTick((t) => t + 1);
@@ -248,6 +254,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     if (typeof window !== 'undefined') {
       window.sessionStorage.removeItem('isra_erp_tab_active');
+      window.sessionStorage.removeItem(TAB_TOKEN_STORAGE_KEY);
     }
     try {
       await apiPost('/api/auth/logout', {});

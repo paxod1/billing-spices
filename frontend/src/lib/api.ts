@@ -1,9 +1,15 @@
+export const TAB_TOKEN_STORAGE_KEY = 'isra_erp_tab_token';
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const tabToken =
+    typeof window !== 'undefined' ? window.sessionStorage.getItem(TAB_TOKEN_STORAGE_KEY) : null;
+
   const res = await fetch(url, {
     ...options,
     credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
+      ...(tabToken ? { Authorization: `Bearer ${tabToken}` } : {}),
       ...(options?.headers || {}),
     },
     cache: 'no-store',

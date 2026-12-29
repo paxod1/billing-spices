@@ -25,6 +25,8 @@ export interface AssistantReply {
   language: AssistantLanguage;
   intent: string;
   periodLabel: string;
+  workspaceRole: string;
+  workspaceLabel: string;
   reply: string;
   speechText: string;
   highlights: AssistantHighlight[];
@@ -344,7 +346,11 @@ export async function processAiChatQuery(
   const q = query.toLowerCase();
   const period = parseDatePeriod(query, selectedMonth);
 
-  const [companySetting, customers, suppliers, partners, productsValuation] = await Promise.all([
+  const [authUser, companySetting, customers, suppliers, partners, productsValuation] = await Promise.all([
+    prisma.user.findUnique({
+      where: { id: userId },
+      select: { id: true, role: true, username: true },
+    }),
     prisma.companySetting.findFirst({ where: { userId } }),
     getCustomersWithSummary(userId),
     getSuppliersWithSummary(userId),
@@ -352,6 +358,10 @@ export async function processAiChatQuery(
     getProductsWithFifoValuation(userId),
   ]);
 
+  const workspaceRole = authUser?.role === 'SUPER_ADMIN' ? 'SUPER_ADMIN' : 'ADMIN';
+  const workspaceLabelEn = workspaceRole === 'SUPER_ADMIN' ? 'Super Admin Panel' : 'Admin Panel';
+  const workspaceLabelMl = workspaceRole === 'SUPER_ADMIN' ? 'സൂപ്പർ അഡ്മിൻ പാനൽ' : 'അഡ്മിൻ പാനൽ';
+  const workspaceLabel = lang === 'ml' ? workspaceLabelMl : workspaceLabelEn;
   const brandName = companySetting?.companyName || 'Isra Spices';
 
   const matchedCustomer = findMatchingEntity(query, customers);
@@ -457,13 +467,13 @@ export async function processAiChatQuery(
   let secondaryTable: AssistantTable | undefined;
   const matchedIntents: string[] = [];
 
-  // Realistic human employee opening line
+  // Realistic human employee opening line scoped strictly to active panel
   const humanIntroEn = isGreeting
-    ? `Hi! I'm Nihal, your Accounts & Operations Assistant at ${brandName}. Everything is synced live—here's our current status:`
-    : `Sure! I've pulled the latest figures from ${brandName}'s accounts (${period.labelEn}):`;
+    ? `Hi! I'm Nihal, your Accounts & Operations Assistant for ${brandName} (${workspaceLabelEn}). Everything is synced strictly from ${workspaceLabelEn}—here's your current status:`
+    : `Sure! I've pulled the latest figures strictly from ${brandName}'s ${workspaceLabelEn} (${period.labelEn}):`;
   const humanIntroMl = isGreeting
-    ? `നമസ്കാരം! ഞാൻ ${brandName}-ന്റെ അക്കൗണ്ട്സ് അസിസ്റ്റന്റ് നിഹാൽ ആണ്. നമ്മുടെ ഇപ്പോഴത്തെ ബിസിനസ്സ് വിവരങ്ങൾ താഴെ നൽകുന്നു:`
-    : `തീർച്ചയായും! ${brandName}-ന്റെ അക്കൗണ്ട്സ് ബുക്കിൽ നിന്നുള്ള കൃത്യമായ വിവരങ്ങൾ ഇതാ (${period.labelMl}):`;
+    ? `നമസ്കാരം! ഞാൻ ${brandName}-ന്റെ (${workspaceLabelMl}) അക്കൗണ്ട്സ് അസിസ്റ്റന്റ് നിഹാൽ ആണ്. ${workspaceLabelMl}-ലെ ഇപ്പോഴത്തെ ബിസിനസ്സ് വിവരങ്ങൾ താഴെ നൽകുന്നു:`
+    : `തീർച്ചയായും! ${brandName}-ന്റെ ${workspaceLabelMl} അക്കൗണ്ട്സ് ബുക്കിൽ നിന്നുള്ള കൃത്യമായ വിവരങ്ങൾ ഇതാ (${period.labelMl}):`;
 
   // 1. FULL MONTH-BASED MASTER SUMMARY ("all data with month-based data")
   if (wantsMonthlyAll) {
@@ -585,6 +595,7 @@ export async function processAiChatQuery(
       prisma.purchaseInvoice.findMany({
         where: {
           userId,
+          isInternalSort: false,
           balanceDue: { gt: 0.005 },
           ...(matchedSupplier ? { supplierId: matchedSupplier.id } : {}),
         },
@@ -1442,6 +1453,8 @@ export async function processAiChatQuery(
     language: lang,
     intent: matchedIntents.join('+'),
     periodLabel: lang === 'ml' ? period.labelMl : period.labelEn,
+    workspaceRole,
+    workspaceLabel,
     reply: finalReply,
     speechText: finalSpeech,
     highlights,

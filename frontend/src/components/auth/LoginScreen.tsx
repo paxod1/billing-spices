@@ -53,7 +53,7 @@ export function LoginScreen() {
           <div>
             <h2 className="text-base font-bold text-slate-900">Sign in to Workspace</h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Enter your password to open Admin or Super Admin workspace
+
             </p>
           </div>
 

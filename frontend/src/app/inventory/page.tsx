@@ -30,6 +30,8 @@ interface Product {
   weightedAvgCost?: number;
   fifoAvgRatePerKg?: number;
   fifoStockValue?: number;
+  fifoTaxValue?: number;
+  fifoWithTaxValue?: number;
   activeLotsCount?: number;
   totalPurchasesCount?: number;
   defaultTaxRate: number;
@@ -45,12 +47,16 @@ interface StockLotBreakdown {
   invoiceDate: string;
   supplierId: number;
   supplierName: string;
+  withTax?: boolean;
+  taxPercent?: number;
   unit: string;
   enteredQty: number;
   purchasedQtyKg: number;
   qtyInStockKg: number;
   ratePerKg: number;
   lotValueInStock: number;
+  lotTaxValue?: number;
+  lotTotalValue?: number;
   inCurrentStock: boolean;
   isPartialLot: boolean;
 }
@@ -72,6 +78,8 @@ interface ProductStockDetail {
     currentStockKg: number;
     coveredStockKg: number;
     fifoStockValue: number;
+    fifoTaxValue?: number;
+    fifoWithTaxValue?: number;
     fifoAvgRatePerKg: number;
     totalPurchasedKg: number;
   };
@@ -242,11 +250,22 @@ export default function InventoryPage() {
 
   const kpis = useMemo(() => {
     const totalKg = round2(products.reduce((s, p) => s + p.stockQty, 0));
-    const totalVal = round2(
+    const totalWithoutTaxVal = round2(
       products.reduce((s, p) => s + (p.fifoStockValue ?? round2(p.stockQty * p.avgCost)), 0)
     );
+    const totalTaxVal = round2(
+      products.reduce((s, p) => s + (p.fifoTaxValue ?? 0), 0)
+    );
+    const totalWithTaxVal = round2(totalWithoutTaxVal + totalTaxVal);
     const lowStock = products.filter((p) => p.stockQty <= p.minStockAlert).length;
-    return { totalKg, totalVal, count: products.length, lowStock };
+    return {
+      totalKg,
+      totalWithoutTaxVal,
+      totalTaxVal,
+      totalWithTaxVal,
+      count: products.length,
+      lowStock,
+    };
   }, [products]);
 
   return (
@@ -287,15 +306,30 @@ export default function InventoryPage() {
       </div>
 
       {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
         <KpiCard
-          label="Total Stock Valuation"
-          value={formatINR(kpis.totalVal)}
+          label="Stock Value (Without Tax)"
+          value={formatINR(kpis.totalWithoutTaxVal)}
+          subtext="Original rate valuation • Excl. GST"
           tone="brand"
           icon={<Boxes className="w-4 h-4 text-[#689D4B]" />}
         />
-        <KpiCard label="Total Net Weight" value={formatKg(kpis.totalKg)} />
-        <KpiCard label="Catalog Spices" value={String(kpis.count)} subtext="Base unit: KG" />
+        <KpiCard
+          label="Stock Tax Value (GST)"
+          value={formatINR(kpis.totalTaxVal)}
+          subtext="GST on active taxed lots"
+          tone="blue"
+        />
+        <KpiCard
+          label="Total Stock Value (Incl. Tax)"
+          value={formatINR(kpis.totalWithTaxVal)}
+          subtext="Without Tax + Tax Value"
+        />
+        <KpiCard
+          label="Total Net Weight"
+          value={formatKg(kpis.totalKg)}
+          subtext={`${kpis.count} catalog spice(s)`}
+        />
         <KpiCard
           label="Low Stock Alerts"
           value={String(kpis.lowStock)}
@@ -330,36 +364,40 @@ export default function InventoryPage() {
       {/* Data Table */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
         <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[920px] text-xs">
+          <table className="w-full min-w-[1140px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
-                <th className="text-left px-4 py-2.5 font-semibold">Spice Name</th>
-                <th className="text-left px-3 py-2.5 font-semibold">SKU</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Category</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Available Stock (KG)</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Avg Rate / 1 KG</th>
-                <th className="text-right px-3 py-2.5 font-semibold">Stock Value (₹)</th>
-                <th className="text-left px-3 py-2.5 font-semibold">Stock Status</th>
-                <th className="text-right px-4 py-2.5 font-semibold">Actions</th>
+                <th className="text-left px-4 py-2.5 font-semibold whitespace-nowrap">Spice Name</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">SKU</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Category</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Available Stock (KG)</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Avg Rate / 1 KG (Excl. Tax)</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Without Tax Value (₹)</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Tax Value (₹)</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Total Value (₹)</th>
+                <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Stock Status</th>
+                <th className="text-right px-4 py-2.5 font-semibold whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
+                  <td colSpan={10} className="p-8 text-center text-slate-400">
                     Loading inventory...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="p-8 text-center text-slate-400">
+                  <td colSpan={10} className="p-8 text-center text-slate-400">
                     No matching spices found.
                   </td>
                 </tr>
               ) : (
                 productsPagination.paginatedItems.map((p) => {
                   const avgRate = p.fifoAvgRatePerKg ?? p.avgCost;
-                  const val = p.fifoStockValue ?? round2(p.stockQty * avgRate);
+                  const withoutTaxVal = p.fifoStockValue ?? round2(p.stockQty * avgRate);
+                  const taxVal = p.fifoTaxValue ?? 0;
+                  const withTaxVal = p.fifoWithTaxValue ?? round2(withoutTaxVal + taxVal);
                   const isLow = p.stockQty <= p.minStockAlert;
                   return (
                     <tr
@@ -377,7 +415,13 @@ export default function InventoryPage() {
                         {formatINR(avgRate)}
                       </td>
                       <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#43682F] whitespace-nowrap">
-                        {formatINR(val)}
+                        {formatINR(withoutTaxVal)}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums text-sky-700 whitespace-nowrap">
+                        {taxVal > 0 ? formatINR(taxVal) : '—'}
+                      </td>
+                      <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                        {formatINR(withTaxVal)}
                       </td>
                       <td className="px-3 py-2.5">
                         {isLow ? (
@@ -477,26 +521,36 @@ export default function InventoryPage() {
             </div>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
               <KpiCard
                 label="Available Stock"
                 value={formatKg(stockDetail.valuation.currentStockKg)}
+                subtext={`${stockDetail.purchaseHistory.length} purchase lot(s)`}
                 tone="brand"
               />
               <KpiCard
-                label="Avg Rate / 1 KG"
+                label="Avg Rate / 1 KG (Excl. Tax)"
                 value={formatINR(stockDetail.valuation.fifoAvgRatePerKg)}
-                subtext="Latest stock lots avg"
+                subtext="Without-tax lots avg"
                 tone="blue"
               />
               <KpiCard
-                label="Current Stock Value"
+                label="Value (Without Tax)"
                 value={formatINR(stockDetail.valuation.fifoStockValue)}
+                subtext="Original product rate"
+                tone="brand"
               />
               <KpiCard
-                label="All-Time Purchased"
-                value={formatKg(stockDetail.valuation.totalPurchasedKg)}
-                subtext={`${stockDetail.purchaseHistory.length} purchase lot(s)`}
+                label="Tax Value (GST)"
+                value={formatINR(stockDetail.valuation.fifoTaxValue ?? 0)}
+                subtext="Tax on active stock"
+              />
+              <KpiCard
+                label="Total Value (Incl. Tax)"
+                value={formatINR(
+                  stockDetail.valuation.fifoWithTaxValue ?? stockDetail.valuation.fifoStockValue
+                )}
+                subtext="Without Tax + Tax"
               />
             </div>
 
@@ -505,7 +559,7 @@ export default function InventoryPage() {
               <div className="p-3.5 rounded-xl bg-[#F4F9F1] border border-[#C9E2BA] text-xs space-y-1.5">
                 <div className="flex items-center gap-1.5 font-bold text-[#375328]">
                   <Calculator className="w-4 h-4 text-[#689D4B]" />
-                  1 KG Average Rate Calculation (Latest Purchases Covering{' '}
+                  1 KG Without-Tax Average Rate Calculation (Latest Purchases Covering{' '}
                   {formatKg(stockDetail.valuation.coveredStockKg)})
                 </div>
                 <div className="text-[#43682F] font-mono text-[11px] leading-relaxed break-words">
@@ -516,7 +570,7 @@ export default function InventoryPage() {
                   ) = {formatINR(stockDetail.valuation.fifoStockValue)} ÷{' '}
                   {stockDetail.valuation.coveredStockKg.toFixed(2)} KG ={' '}
                   <strong className="text-slate-900">
-                    {formatINR(stockDetail.valuation.fifoAvgRatePerKg)} / KG
+                    {formatINR(stockDetail.valuation.fifoAvgRatePerKg)} / KG (Without Tax)
                   </strong>
                 </div>
               </div>
@@ -527,69 +581,94 @@ export default function InventoryPage() {
               <h3 className="text-xs font-semibold text-slate-800 uppercase tracking-wide">
                 Latest Purchases Making Up Current Stock ({stockDetail.activeStockLots.length} lot(s))
               </h3>
-              <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="border border-slate-200 rounded-lg overflow-x-auto">
                 <table className="w-full text-xs">
                   <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
                     <tr>
-                      <th className="text-left px-3 py-2 font-semibold">Purchase #</th>
-                      <th className="text-left px-3 py-2 font-semibold">Date</th>
-                      <th className="text-left px-3 py-2 font-semibold">Supplier</th>
-                      <th className="text-right px-3 py-2 font-semibold">Bill Qty</th>
-                      <th className="text-right px-3 py-2 font-semibold">Stock Used (KG)</th>
-                      <th className="text-right px-3 py-2 font-semibold">Rate / KG</th>
-                      <th className="text-right px-3 py-2 font-semibold">Lot Value (₹)</th>
+                      <th className="text-left px-3 py-2 font-semibold whitespace-nowrap">Purchase #</th>
+                      <th className="text-left px-3 py-2 font-semibold whitespace-nowrap">Date</th>
+                      <th className="text-left px-3 py-2 font-semibold whitespace-nowrap">Supplier</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Bill Qty</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Stock Used (KG)</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Rate / KG (Excl. Tax)</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Without Tax (₹)</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Tax Value (₹)</th>
+                      <th className="text-right px-3 py-2 font-semibold whitespace-nowrap">Total Value (₹)</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {stockDetail.activeStockLots.length === 0 ? (
                       <tr>
-                        <td colSpan={7} className="p-6 text-center text-slate-400">
+                        <td colSpan={9} className="p-6 text-center text-slate-400">
                           No stock currently available from purchase lots.
                         </td>
                       </tr>
                     ) : (
-                      stockDetail.activeStockLots.map((lot) => (
-                        <tr key={lot.purchaseItemId} className="bg-white">
-                          <td className="px-3 py-2.5 font-semibold text-slate-900">
-                            {lot.invoiceNumber}
-                          </td>
-                          <td className="px-3 py-2.5 text-slate-600">{formatDate(lot.invoiceDate)}</td>
-                          <td className="px-3 py-2.5 text-slate-800">{lot.supplierName}</td>
-                          <td className="px-3 py-2.5 text-right tabular-nums text-slate-500">
-                            {lot.purchasedQtyKg.toFixed(2)} KG
-                          </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#43682F]">
-                            {lot.qtyInStockKg.toFixed(2)} KG
-                            {lot.isPartialLot && (
-                              <span className="ml-1 text-[10px] font-normal text-amber-700">
-                                (partial)
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-medium">
-                            {formatINR(lot.ratePerKg)}
-                          </td>
-                          <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900">
-                            {formatINR(lot.lotValueInStock)}
-                          </td>
-                        </tr>
-                      ))
+                      stockDetail.activeStockLots.map((lot) => {
+                        const lotTax = lot.lotTaxValue ?? 0;
+                        const lotTotal = lot.lotTotalValue ?? round2(lot.lotValueInStock + lotTax);
+                        return (
+                          <tr key={lot.purchaseItemId} className="bg-white">
+                            <td className="px-3 py-2.5 font-semibold text-slate-900 whitespace-nowrap">
+                              {lot.invoiceNumber}
+                            </td>
+                            <td className="px-3 py-2.5 text-slate-600 whitespace-nowrap">
+                              {formatDate(lot.invoiceDate)}
+                            </td>
+                            <td className="px-3 py-2.5 text-slate-800 whitespace-nowrap">
+                              {lot.supplierName}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-slate-500 whitespace-nowrap">
+                              {lot.purchasedQtyKg.toFixed(2)} KG
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-bold text-[#43682F] whitespace-nowrap">
+                              {lot.qtyInStockKg.toFixed(2)} KG
+                              {lot.isPartialLot && (
+                                <span className="ml-1 text-[10px] font-normal text-amber-700">
+                                  (partial)
+                                </span>
+                              )}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-medium whitespace-nowrap">
+                              {formatINR(lot.ratePerKg)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-[#43682F] whitespace-nowrap">
+                              {formatINR(lot.lotValueInStock)}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums text-sky-700 whitespace-nowrap">
+                              {lotTax > 0 ? formatINR(lotTax) : '—'}
+                            </td>
+                            <td className="px-3 py-2.5 text-right tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                              {formatINR(lotTotal)}
+                            </td>
+                          </tr>
+                        );
+                      })
                     )}
                   </tbody>
                   {stockDetail.activeStockLots.length > 0 && (
                     <tfoot className="bg-slate-50 border-t border-slate-200 font-bold text-slate-900">
                       <tr>
                         <td colSpan={4} className="px-3 py-2.5 text-right text-slate-600">
-                          Current Stock Total / Avg Rate:
+                          Current Stock Total / Excl. Tax Avg Rate:
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
                           {stockDetail.valuation.coveredStockKg.toFixed(2)} KG
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums text-[#43682F]">
+                        <td className="px-3 py-2.5 text-right tabular-nums text-[#43682F] whitespace-nowrap">
                           {formatINR(stockDetail.valuation.fifoAvgRatePerKg)}
                         </td>
-                        <td className="px-3 py-2.5 text-right tabular-nums">
+                        <td className="px-3 py-2.5 text-right tabular-nums text-[#43682F] whitespace-nowrap">
                           {formatINR(stockDetail.valuation.fifoStockValue)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums text-sky-700 whitespace-nowrap">
+                          {formatINR(stockDetail.valuation.fifoTaxValue ?? 0)}
+                        </td>
+                        <td className="px-3 py-2.5 text-right tabular-nums whitespace-nowrap">
+                          {formatINR(
+                            stockDetail.valuation.fifoWithTaxValue ??
+                              stockDetail.valuation.fifoStockValue
+                          )}
                         </td>
                       </tr>
                     </tfoot>

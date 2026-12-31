@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Printer, ArrowDownLeft, Eye, Pencil, Trash2, Lock, FileCheck2 } from 'lucide-react';
 import { apiDelete, apiGet, apiPatch } from '@/lib/api';
-import { formatDate, formatINR, isWithin24Hours } from '@/lib/format';
+import { formatDate, formatINR, isWithin24Hours, round2 } from '@/lib/format';
 import { useApp } from '@/context/AppContext';
 import { KpiCard, StatusBadge } from '@/components/ui/StatusBadge';
 import { Dropdown } from '@/components/ui/Dropdown';
@@ -54,6 +54,7 @@ interface SalesInvoice {
     phone?: string | null;
     gstin?: string | null;
     billingAddress?: string | null;
+    shippingAddress?: string | null;
   };
   items: Array<{
     id: number;
@@ -64,7 +65,7 @@ interface SalesInvoice {
     taxPercent: number;
     taxAmount: number;
     lineTotal: number;
-    product: { id: number; name: string };
+    product: { id: number; name: string; sku?: string | null; category?: string | null };
   }>;
   payments: Array<{
     id: number;
@@ -248,6 +249,7 @@ export default function SalesPage() {
     partyPhone: inv.customer.phone,
     partyGstin: inv.customer.gstin,
     partyAddress: inv.customerAddress || inv.customer.billingAddress,
+    partyShippingAddress: inv.customer.shippingAddress || inv.customerAddress || inv.customer.billingAddress,
     withTax: inv.withTax,
     taxType: inv.taxType,
     subtotal: inv.subtotal,
@@ -260,6 +262,8 @@ export default function SalesPage() {
     items: inv.items.map((it) => ({
       id: it.id,
       productName: it.product.name,
+      hsnCode: it.product.sku,
+      productCategory: it.product.category,
       unit: it.unit,
       enteredQty: it.enteredQty,
       qtyKg: it.qtyKg,
@@ -372,12 +376,13 @@ export default function SalesPage() {
       {/* Data Table */}
       <div className="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-2xs w-full min-w-0">
         <div className="w-full overflow-x-auto">
-          <table className="w-full min-w-[1040px] text-xs">
+          <table className="w-full min-w-[1140px] text-xs">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600">
               <tr>
                 <th className="text-left px-4 py-2.5 font-semibold whitespace-nowrap">Invoice #</th>
                 <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Date</th>
                 <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Customer</th>
+                <th className="text-right px-3 py-2.5 font-semibold whitespace-nowrap">Without Tax</th>
                 <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Tax / GST</th>
                 <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">GST Filed?</th>
                 <th className="text-left px-3 py-2.5 font-semibold whitespace-nowrap">Status</th>
@@ -390,13 +395,13 @@ export default function SalesPage() {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-slate-400">
+                  <td colSpan={11} className="p-8 text-center text-slate-400">
                     Loading sales invoices...
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-slate-400">
+                  <td colSpan={11} className="p-8 text-center text-slate-400">
                     No matching sales invoices found.
                   </td>
                 </tr>
@@ -415,6 +420,9 @@ export default function SalesPage() {
                     </td>
                     <td className="px-3 py-2.5 font-medium text-slate-800 whitespace-nowrap max-w-[200px] truncate">
                       {inv.customer.name}
+                    </td>
+                    <td className="px-3 py-2.5 text-right tabular-nums text-slate-700 font-medium whitespace-nowrap">
+                      {inv.withTax ? formatINR(inv.subtotal) : '—'}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap">
                       <TaxAmountCell
@@ -527,8 +535,14 @@ export default function SalesPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200">
               <div className="flex items-center gap-2.5">
                 <StatusBadge status={selected.status} />
-                <span className="text-xs text-slate-600">
-                  Total: <strong className="text-slate-900">{formatINR(selected.totalAmount)}</strong> •
+                <span className="text-xs text-slate-600 tabular-nums">
+                  {selected.withTax && (
+                    <>
+                      Without Tax: <strong className="text-slate-900">{formatINR(selected.subtotal)}</strong> •{' '}
+                      GST: <strong className="text-sky-700">{formatINR(selected.taxAmount)}</strong> •{' '}
+                    </>
+                  )}
+                  Total: <strong className="text-slate-900">{formatINR(selected.totalAmount)}</strong> •{' '}
                   Due: <strong className="text-rose-700">{formatINR(selected.balanceDue)}</strong>
                 </span>
               </div>
@@ -603,6 +617,7 @@ export default function SalesPage() {
                       <th className="text-right px-3 py-2">Qty</th>
                       <th className="text-right px-3 py-2">Weight (KG)</th>
                       <th className="text-right px-3 py-2">Rate/KG</th>
+                      {selected.withTax && <th className="text-right px-3 py-2">Without Tax</th>}
                       <th className="text-right px-3 py-2">Tax</th>
                       <th className="text-right px-3 py-2">Total</th>
                     </tr>
@@ -616,8 +631,15 @@ export default function SalesPage() {
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums">{it.qtyKg.toFixed(2)} KG</td>
                         <td className="px-3 py-2 text-right tabular-nums">{formatINR(it.ratePerKg)}</td>
+                        {selected.withTax && (
+                          <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                            {formatINR(round2(it.lineTotal - it.taxAmount))}
+                          </td>
+                        )}
                         <td className="px-3 py-2 text-right tabular-nums">
-                          {selected.withTax ? `${it.taxPercent}%` : '—'}
+                          {selected.withTax
+                            ? `${it.taxPercent}% (${formatINR(it.taxAmount)})`
+                            : '—'}
                         </td>
                         <td className="px-3 py-2 text-right font-semibold tabular-nums">
                           {formatINR(it.lineTotal)}
@@ -631,16 +653,32 @@ export default function SalesPage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-3.5 rounded-lg border border-slate-200 space-y-1.5 text-xs">
-                <div className="font-semibold text-slate-800">Profitability Summary (Internal)</div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Net Revenue (Excl. Tax):</span>
-                  <span className="tabular-nums font-medium">{formatINR(selected.subtotal)}</span>
+                <div className="font-semibold text-slate-800">
+                  Bill Summary &amp; Profitability (Internal)
                 </div>
-                <div className="flex justify-between text-slate-600">
+                <div className="flex justify-between text-slate-700 font-medium">
+                  <span>Without Tax Amount (Subtotal):</span>
+                  <span className="tabular-nums font-semibold text-slate-900">
+                    {formatINR(selected.subtotal)}
+                  </span>
+                </div>
+                {selected.withTax && (
+                  <>
+                    <div className="flex justify-between text-sky-700">
+                      <span>GST ({selected.taxType === 'IGST' ? 'IGST' : 'CGST + SGST'}):</span>
+                      <span className="tabular-nums font-medium">{formatINR(selected.taxAmount)}</span>
+                    </div>
+                    <div className="flex justify-between text-slate-900 font-semibold">
+                      <span>With Tax Total:</span>
+                      <span className="tabular-nums">{formatINR(selected.totalAmount)}</span>
+                    </div>
+                  </>
+                )}
+                <div className="flex justify-between pt-1.5 border-t border-slate-100 text-slate-600">
                   <span>Cost of Goods Sold (COGS):</span>
                   <span className="tabular-nums font-medium">{formatINR(selected.totalCogs)}</span>
                 </div>
-                <div className="flex justify-between pt-1.5 border-t border-slate-100 font-bold text-[#43682F]">
+                <div className="flex justify-between pt-1 border-t border-slate-100 font-bold text-[#43682F]">
                   <span>Gross Margin:</span>
                   <span className="tabular-nums">
                     {formatINR(selected.subtotal - selected.totalCogs)}

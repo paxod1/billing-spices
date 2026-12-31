@@ -25,6 +25,7 @@ interface PurchaseItemRow {
     supplierBillNo: string | null;
     invoiceDate: Date;
     supplierId: number | null;
+    withTax?: boolean;
     isInternalSort?: boolean;
     supplier: {
       id: number;
@@ -41,12 +42,16 @@ export interface StockLotBreakdown {
   invoiceDate: Date;
   supplierId: number | null;
   supplierName: string;
+  withTax: boolean;
+  taxPercent: number;
   unit: string;
   enteredQty: number;
   purchasedQtyKg: number;
   qtyInStockKg: number;
   ratePerKg: number;
   lotValueInStock: number;
+  lotTaxValue: number;
+  lotTotalValue: number;
   inCurrentStock: boolean;
   isPartialLot: boolean;
 }
@@ -66,6 +71,7 @@ export function calculateFifoStockValuation(
   let remainingNeeded = safeStock;
   let coveredStockKg = 0;
   let fifoStockValue = 0;
+  let fifoTaxValue = 0;
   let totalPurchasedKg = 0;
 
   const history: StockLotBreakdown[] = purchaseItemsDesc.map((item) => {
@@ -81,8 +87,13 @@ export function calculateFifoStockValuation(
     }
 
     const lotValue = round2(takeKg * item.ratePerKg);
+    const hasLotTax = Boolean(item.purchaseInvoice.withTax && item.taxAmount > 0 && item.qtyKg > 0);
+    const lotTaxValue = hasLotTax ? round2((takeKg / item.qtyKg) * item.taxAmount) : 0;
+    const lotTotalValue = round2(lotValue + lotTaxValue);
+
     coveredStockKg = Math.round((coveredStockKg + takeKg) * 10000) / 10000;
     fifoStockValue = round2(fifoStockValue + lotValue);
+    fifoTaxValue = round2(fifoTaxValue + lotTaxValue);
 
     return {
       purchaseItemId: item.id,
@@ -95,12 +106,16 @@ export function calculateFifoStockValuation(
         item.purchaseInvoice.supplier?.name ||
         item.purchaseInvoice.supplierBillNo ||
         'Sorted / Graded Stock',
+      withTax: Boolean(item.purchaseInvoice.withTax),
+      taxPercent: item.purchaseInvoice.withTax ? item.taxPercent : 0,
       unit: item.unit,
       enteredQty: item.enteredQty,
       purchasedQtyKg: item.qtyKg,
       qtyInStockKg: takeKg,
       ratePerKg: item.ratePerKg,
       lotValueInStock: lotValue,
+      lotTaxValue,
+      lotTotalValue,
       inCurrentStock: takeKg > 0.0001,
       isPartialLot: takeKg > 0.0001 && takeKg < item.qtyKg - 0.0001,
     };
@@ -109,11 +124,14 @@ export function calculateFifoStockValuation(
   const activeLots = history.filter((h) => h.inCurrentStock);
   const fifoAvgRatePerKg =
     coveredStockKg > 0.0001 ? round2(fifoStockValue / coveredStockKg) : 0;
+  const fifoWithTaxValue = round2(fifoStockValue + fifoTaxValue);
 
   return {
     currentStockKg: safeStock,
     coveredStockKg,
     fifoStockValue,
+    fifoTaxValue,
+    fifoWithTaxValue,
     fifoAvgRatePerKg,
     totalPurchasedKg,
     activeLots,
@@ -134,6 +152,7 @@ export async function getProductsWithFifoValuation(userId: number) {
               supplierBillNo: true,
               invoiceDate: true,
               supplierId: true,
+              withTax: true,
               supplier: { select: { id: true, name: true } },
             },
           },
@@ -152,6 +171,8 @@ export async function getProductsWithFifoValuation(userId: number) {
     const val = calculateFifoStockValuation(p.stockQty, p.purchaseItems);
     const effectiveAvgRate = p.stockQty > 0.0001 ? val.fifoAvgRatePerKg : 0;
     const effectiveStockValue = p.stockQty > 0.0001 ? val.fifoStockValue : 0;
+    const effectiveTaxValue = p.stockQty > 0.0001 ? val.fifoTaxValue : 0;
+    const effectiveWithTaxValue = round2(effectiveStockValue + effectiveTaxValue);
 
     return {
       id: p.id,
@@ -164,6 +185,8 @@ export async function getProductsWithFifoValuation(userId: number) {
       avgCost: effectiveAvgRate,
       fifoAvgRatePerKg: effectiveAvgRate,
       fifoStockValue: effectiveStockValue,
+      fifoTaxValue: effectiveTaxValue,
+      fifoWithTaxValue: effectiveWithTaxValue,
       weightedAvgCost: p.avgCost,
       activeLotsCount: val.activeLots.length,
       totalPurchasesCount: val.history.length,
@@ -189,6 +212,7 @@ export async function getProductStockDetail(userId: number, productId: number) {
               supplierBillNo: true,
               invoiceDate: true,
               supplierId: true,
+              withTax: true,
               supplier: { select: { id: true, name: true } },
             },
           },
@@ -223,6 +247,8 @@ export async function getProductStockDetail(userId: number, productId: number) {
       currentStockKg: valuation.currentStockKg,
       coveredStockKg: valuation.coveredStockKg,
       fifoStockValue: valuation.fifoStockValue,
+      fifoTaxValue: valuation.fifoTaxValue,
+      fifoWithTaxValue: valuation.fifoWithTaxValue,
       fifoAvgRatePerKg: valuation.fifoAvgRatePerKg,
       totalPurchasedKg: valuation.totalPurchasedKg,
     },

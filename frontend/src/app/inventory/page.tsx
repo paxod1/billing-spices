@@ -87,9 +87,25 @@ interface ProductStockDetail {
   purchaseHistory: StockLotBreakdown[];
 }
 
+interface InventoryTradingTotals {
+  purchaseWithoutGst: number;
+  purchaseGst: number;
+  purchaseWithGst: number;
+  purchaseCount: number;
+  salesWithoutGst: number;
+  salesGst: number;
+  salesWithGst: number;
+  salesCount: number;
+  balanceWithoutGst: number;
+  balanceGst: number;
+  balanceWithGst: number;
+}
+
 export default function InventoryPage() {
-  const { refreshTick, triggerRefresh, openModal, showToast } = useApp();
+  const { user, refreshTick, triggerRefresh, openModal, showToast } = useApp();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [products, setProducts] = useState<Product[]>([]);
+  const [tradingTotals, setTradingTotals] = useState<InventoryTradingTotals | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
@@ -186,7 +202,41 @@ export default function InventoryPage() {
         showToast(err instanceof Error ? err.message : 'Failed to load spice inventory', 'error');
       })
       .finally(() => setLoading(false));
-  }, [refreshTick, showToast]);
+
+    if (isSuperAdmin) {
+      apiGet<InventoryTradingTotals>('/api/products/trading-totals').then(setTradingTotals).catch(() => {
+        // Fallback if backend process hasn't restarted yet
+        Promise.all([
+          apiGet<Array<{ subtotal: number; taxAmount: number; totalAmount: number }>>('/api/purchases'),
+          apiGet<Array<{ subtotal: number; taxAmount: number; totalAmount: number }>>('/api/sales'),
+        ])
+          .then(([purs, sales]) => {
+            const purchaseWithoutGst = round2(purs.reduce((s, p) => s + p.subtotal, 0));
+            const purchaseGst = round2(purs.reduce((s, p) => s + p.taxAmount, 0));
+            const purchaseWithGst = round2(purs.reduce((s, p) => s + p.totalAmount, 0));
+            const salesWithoutGst = round2(sales.reduce((s, inv) => s + inv.subtotal, 0));
+            const salesGst = round2(sales.reduce((s, inv) => s + inv.taxAmount, 0));
+            const salesWithGst = round2(sales.reduce((s, inv) => s + inv.totalAmount, 0));
+            setTradingTotals({
+              purchaseWithoutGst,
+              purchaseGst,
+              purchaseWithGst,
+              purchaseCount: purs.length,
+              salesWithoutGst,
+              salesGst,
+              salesWithGst,
+              salesCount: sales.length,
+              balanceWithoutGst: round2(purchaseWithoutGst - salesWithoutGst),
+              balanceGst: round2(purchaseGst - salesGst),
+              balanceWithGst: round2(purchaseWithGst - salesWithGst),
+            });
+          })
+          .catch(() => {});
+      });
+    } else {
+      setTradingTotals(null);
+    }
+  }, [refreshTick, showToast, isSuperAdmin]);
 
   // Refresh open drawer when refreshTick changes
   useEffect(() => {
@@ -336,6 +386,110 @@ export default function InventoryPage() {
           tone={kpis.lowStock > 0 ? 'amber' : 'default'}
         />
       </div>
+
+      {/* Super Admin Second-Row Trading Summary Cards (Purchases vs Sales: Without GST & With GST) */}
+      {isSuperAdmin && tradingTotals && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Total Purchases (All Bills)
+              </span>
+              <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
+                {tradingTotals.purchaseCount} bill(s)
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <div>
+                <div className="text-[11px] text-slate-500">Without GST</div>
+                <div className="text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatINR(tradingTotals.purchaseWithoutGst)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-500">With GST</div>
+                <div className="text-base font-bold text-sky-700 tabular-nums whitespace-nowrap">
+                  {formatINR(tradingTotals.purchaseWithGst)}
+                </div>
+              </div>
+            </div>
+            <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100 tabular-nums">
+              Input GST: <strong className="text-slate-700">{formatINR(tradingTotals.purchaseGst)}</strong>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-xl border border-[#C9E2BA] bg-[#F4F9F1]/40 p-4 shadow-2xs space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#43682F]">
+                Current Total Sales (All Bills)
+              </span>
+              <span className="text-[11px] font-semibold text-[#43682F] tabular-nums">
+                {tradingTotals.salesCount} invoice(s)
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <div>
+                <div className="text-[11px] text-slate-600">Without GST</div>
+                <div className="text-base font-bold text-[#375328] tabular-nums whitespace-nowrap">
+                  {formatINR(tradingTotals.salesWithoutGst)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-600">With GST</div>
+                <div className="text-base font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                  {formatINR(tradingTotals.salesWithGst)}
+                </div>
+              </div>
+            </div>
+            <div className="text-[11px] text-slate-600 pt-1 border-t border-[#C9E2BA]/60 tabular-nums">
+              Output GST: <strong className="text-slate-800">{formatINR(tradingTotals.salesGst)}</strong>
+            </div>
+          </div>
+
+          <div
+            className={`rounded-xl border p-4 shadow-2xs space-y-2 ${
+              tradingTotals.balanceWithoutGst > 0
+                ? 'bg-amber-50/50 border-amber-200'
+                : 'bg-emerald-50/50 border-emerald-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-700">
+                Purchase − Sales Balance
+              </span>
+              <span className="text-[11px] font-semibold text-slate-600">
+                {tradingTotals.balanceWithoutGst >= 0 ? 'Purchase > Sales' : 'Sales > Purchase'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
+              <div>
+                <div className="text-[11px] text-slate-600">Without GST Balance</div>
+                <div
+                  className={`text-base font-bold tabular-nums whitespace-nowrap ${
+                    tradingTotals.balanceWithoutGst > 0 ? 'text-amber-800' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatINR(tradingTotals.balanceWithoutGst)}
+                </div>
+              </div>
+              <div>
+                <div className="text-[11px] text-slate-600">With GST Balance</div>
+                <div
+                  className={`text-base font-bold tabular-nums whitespace-nowrap ${
+                    tradingTotals.balanceWithGst > 0 ? 'text-amber-900' : 'text-emerald-800'
+                  }`}
+                >
+                  {formatINR(tradingTotals.balanceWithGst)}
+                </div>
+              </div>
+            </div>
+            <div className="text-[11px] text-slate-600 pt-1 border-t border-slate-200/70 tabular-nums">
+              GST Diff (Pur − Sale):{' '}
+              <strong className="text-slate-800">{formatINR(tradingTotals.balanceGst)}</strong>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Search & Filter Bar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-3">

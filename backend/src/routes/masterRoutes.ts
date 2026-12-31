@@ -13,6 +13,7 @@ import {
 import {
   adjustProductStock,
   getAvailableLotsForProduct,
+  getInventoryTradingSummary,
   getProductsWithFifoValuation,
   getProductStockDetail,
   sortProductStock,
@@ -68,6 +69,16 @@ router.get('/products', async (req, res, next) => {
     const userId = getUserId(req);
     const products = await getProductsWithFifoValuation(userId);
     res.json(products);
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/products/trading-totals', async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+    const totals = await getInventoryTradingSummary(userId);
+    res.json(totals);
   } catch (err) {
     next(err);
   }

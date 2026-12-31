@@ -882,3 +882,42 @@ export async function sortProductStock(userId: number, input: SortStockInput) {
     };
   });
 }
+
+export async function getInventoryTradingSummary(userId: number) {
+  const [purchaseAgg, salesAgg] = await Promise.all([
+    prisma.purchaseInvoice.aggregate({
+      where: { userId, isInternalSort: false },
+      _sum: { subtotal: true, taxAmount: true, totalAmount: true },
+      _count: { id: true },
+    }),
+    prisma.salesInvoice.aggregate({
+      where: { userId },
+      _sum: { subtotal: true, taxAmount: true, totalAmount: true },
+      _count: { id: true },
+    }),
+  ]);
+
+  const purchaseWithoutGst = round2(purchaseAgg._sum.subtotal ?? 0);
+  const purchaseGst = round2(purchaseAgg._sum.taxAmount ?? 0);
+  const purchaseWithGst = round2(purchaseAgg._sum.totalAmount ?? 0);
+  const purchaseCount = purchaseAgg._count.id ?? 0;
+
+  const salesWithoutGst = round2(salesAgg._sum.subtotal ?? 0);
+  const salesGst = round2(salesAgg._sum.taxAmount ?? 0);
+  const salesWithGst = round2(salesAgg._sum.totalAmount ?? 0);
+  const salesCount = salesAgg._count.id ?? 0;
+
+  return {
+    purchaseWithoutGst,
+    purchaseGst,
+    purchaseWithGst,
+    purchaseCount,
+    salesWithoutGst,
+    salesGst,
+    salesWithGst,
+    salesCount,
+    balanceWithoutGst: round2(purchaseWithoutGst - salesWithoutGst),
+    balanceGst: round2(purchaseGst - salesGst),
+    balanceWithGst: round2(purchaseWithGst - salesWithGst),
+  };
+}

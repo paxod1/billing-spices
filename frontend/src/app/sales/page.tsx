@@ -235,10 +235,21 @@ export default function SalesPage() {
   const pagination = usePagination(filtered, 10, [statusFilter, taxFilter, gstMonthFilter, search, dateFilter]);
 
   const kpis = useMemo(() => {
-    const totalSales = periodFiltered.reduce((s, i) => s + i.totalAmount, 0);
-    const totalCollected = periodFiltered.reduce((s, i) => s + i.paidAmount, 0);
-    const totalDue = periodFiltered.reduce((s, i) => s + i.balanceDue, 0);
-    return { totalSales, totalCollected, totalDue, count: periodFiltered.length };
+    const totalWithoutTax = round2(periodFiltered.reduce((s, i) => s + i.subtotal, 0));
+    const totalTax = round2(periodFiltered.reduce((s, i) => s + (i.withTax ? i.taxAmount : 0), 0));
+    const totalSales = round2(periodFiltered.reduce((s, i) => s + i.totalAmount, 0));
+    const totalCollected = round2(periodFiltered.reduce((s, i) => s + i.paidAmount, 0));
+    const totalDue = round2(periodFiltered.reduce((s, i) => s + i.balanceDue, 0));
+    const taxBillCount = periodFiltered.filter((i) => i.withTax).length;
+    return {
+      totalWithoutTax,
+      totalTax,
+      totalSales,
+      totalCollected,
+      totalDue,
+      taxBillCount,
+      count: periodFiltered.length,
+    };
   }, [periodFiltered]);
 
   const toPrintable = (inv: SalesInvoice): PrintableInvoice => ({
@@ -303,11 +314,35 @@ export default function SalesPage() {
       </div>
 
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <KpiCard label="Total Billed Sales" value={formatINR(kpis.totalSales)} tone="brand" />
-        <KpiCard label="Collected Amount" value={formatINR(kpis.totalCollected)} />
-        <KpiCard label="Receivable Balance Due" value={formatINR(kpis.totalDue)} tone="amber" />
-        <KpiCard label="Total Invoices" value={String(kpis.count)} subtext="Tax & non-tax bills" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-4">
+        <KpiCard
+          label="Total Sales (Without Tax)"
+          value={formatINR(kpis.totalWithoutTax)}
+          subtext={`Taxable value • ${kpis.count} invoice(s)`}
+          tone="brand"
+        />
+        <KpiCard
+          label="Output Tax (GST Payable)"
+          value={formatINR(kpis.totalTax)}
+          subtext={`${kpis.taxBillCount} GST invoice(s)`}
+          tone="blue"
+        />
+        <KpiCard
+          label="Total Sales (With Tax)"
+          value={formatINR(kpis.totalSales)}
+          subtext="Without Tax + Tax"
+        />
+        <KpiCard
+          label="Collected Amount"
+          value={formatINR(kpis.totalCollected)}
+          subtext="Payments received"
+        />
+        <KpiCard
+          label="Receivable Balance Due"
+          value={formatINR(kpis.totalDue)}
+          subtext="Pending from customers"
+          tone="amber"
+        />
       </div>
 
       {/* GST Filed Monthly Turnover Summary */}
